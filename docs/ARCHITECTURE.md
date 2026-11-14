@@ -1,0 +1,95 @@
+# Arquitetura
+
+## Visão geral
+
+```
+        python -m app.main
+                |
+     +----------+----------+
+     |                     |
+ ServidorLocal        janela PyWebView
+ (uvicorn, thread)    (WinForms + WebView2)
+     |                     |
+ FastAPI 127.0.0.1:porta   |
+     ^---------------------+
+          HTTP + token da sessão
+```
+
+A interface é HTML/CSS/JS servido pela própria API. A janela do PyWebView é um
+navegador apontado para `http://127.0.0.1:<porta efêmera>/?k=<token>`.
+
+## Camadas
+
+| Pasta | Responsabilidade |
+|---|---|
+| `app/core/` | configuração, caminhos de dados, log, erros |
+| `app/api/` | rotas HTTP, token de sessão, entrega do frontend |
+| `app/servidor.py` | uvicorn em thread, porta efêmera |
+| `app/main.py` | composição: configura, sobe a API, abre a janela |
+| `frontend/` | interface, sem nenhuma dependência externa |
+| `tests/` | pytest; nenhum teste toca a pasta de dados real |
+
+Regra que sustenta o resto: **os serviços de negócio não conhecem a
+interface**. Quem decide, calcula e grava é Python; o frontend formata e exibe.
+
+## Decisões
+
+### FastAPI local em vez da ponte `js_api` do PyWebView
+
+A ponte JavaScript↔Python do PyWebView é mais curta de escrever, mas a API HTTP
+permite testar o backend inteiro com `pytest` sem abrir janela, desenvolver a
+interface no navegador e ver cada falha em log em vez de perdê-la na
+serialização da ponte.
+
+### Porta efêmera e token de sessão
+
+O servidor sobe em `127.0.0.1` com `port=0`: o sistema escolhe a porta e ela é
+lida do socket já aberto. Porta fixa colidiria com outro programa e seria um
+alvo previsível.
+
+Vincular ao loopback impede acesso pela rede, mas **não** impede que outro
+processo da mesma máquina converse com a API. Por isso cada execução gera um
+token (`secrets.token_urlsafe(32)`), entregue à janela na URL de abertura e
+exigido no cabeçalho `X-AIDM-Token` de toda rota `/api/*`. O token vive só em
+memória: não vai para disco, log nem variável de ambiente.
+
+A comparação usa `secrets.compare_digest`.
+
+### Content-Security-Policy restritiva
+
+A aplicação precisa abrir sem internet. A política recusa qualquer origem
+externa, o que também impede que uma dependência de CDN entre sem ser notada.
+Nenhum script ou estilo é inline.
+
+### Perfil do WebView2 em caminho fixo
+
+Por padrão (`private_mode=True`) o PyWebView cria um perfil descartável em
+`%TEMP%` a cada execução e tenta apagá-lo ao sair. Na prática isso deixa pastas
+órfãs quando o app não encerra limpo e, com perfis concorrentes, o WebView2
+aborta a inicialização com `E_ABORT` — a janela abre em branco. Foi observado
+durante o desenvolvimento.
+
+A aplicação passa `private_mode=False` e `storage_path` apontando para
+`%LOCALAPPDATA%\AI-Demand-Manager\webview2`.
+
+### A IA nasce desligada, e não terá ferramentas de execução
+
+Ainda não implementada (Fase 6), mas a decisão já está tomada e condiciona o
+desenho:
+
+1. Sem `AIDM_GEMINI_API_KEY`, a IA fica desligada mesmo que
+   `AIDM_IA_HABILITADA=true` — falha fechada, verificada em teste.
+2. O modelo receberá apenas ferramentas de **consulta** e de **preparo de
+   proposta** (`prepare_*`). As ferramentas de **execução** não existirão no
+   toolset do modelo: quem as dispara é o clique do usuário no botão de
+   aprovação, que chega por HTTP e passa pela validação do identificador da
+   proposta, do status e da expiração.
+
+O motivo é simples: se o modelo pode chamar a execução, "exige aprovação" vira
+uma instrução de prompt, e instrução de prompt não é controle de segurança.
+
+### Empacotamento previsto desde já
+
+`app/api/server.py` resolve a pasta do frontend por `sys._MEIPASS` quando
+existe, de modo que o mesmo código serve rodando do fonte e dentro do
+executável do PyInstaller (Fase 9).

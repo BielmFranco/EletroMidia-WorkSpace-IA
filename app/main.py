@@ -1,0 +1,101 @@
+"""Ponto de entrada do AI Demand Manager.
+
+Sobe a API local e abre a janela desktop. Com `--servidor`, fica só a API e
+imprime a URL — é assim que se desenvolve a interface no navegador, sem o
+WebView2 no meio.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+
+from app import __version__
+from app.api import seguranca
+from app.api.server import criar_app
+from app.core import config as config_mod
+from app.core import logging as log_mod
+from app.core.exceptions import AIDMError
+from app.servidor import HOST, ServidorLocal
+
+log = logging.getLogger(__name__)
+
+TITULO = "AI Demand Manager"
+LARGURA = 1440
+ALTURA = 900
+MINIMO = (1120, 720)
+
+
+def _argumentos(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="ai-demand-manager", description=__doc__)
+    parser.add_argument(
+        "--servidor",
+        action="store_true",
+        help="roda apenas a API local, sem abrir a janela (desenvolvimento)",
+    )
+    parser.add_argument("--versao", action="version", version=__version__)
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _argumentos(argv)
+
+    try:
+        config = config_mod.carregar()
+    except AIDMError as erro:
+        print(f"Erro de configuração: {erro}", file=sys.stderr)
+        return 2
+
+    arquivo_log = log_mod.configurar(config.caminhos.logs, config.nivel_log)
+    log.info("%s %s iniciando", TITULO, __version__)
+    log.info("Dados em %s", config.caminhos.raiz)
+    log.info("Log em %s", arquivo_log)
+    if not config.ia_habilitada:
+        log.info("IA desligada: nenhum dado sai desta máquina.")
+
+    token = seguranca.gerar_token()
+
+    try:
+        app = criar_app(config, token)
+        servidor = ServidorLocal(app)
+        porta = servidor.iniciar()
+    except AIDMError as erro:
+        log.error("Falha ao iniciar: %s", erro)
+        print(f"Erro ao iniciar: {erro}", file=sys.stderr)
+        return 1
+
+    url = f"http://{HOST}:{porta}/?{seguranca.PARAMETRO_URL}={token}"
+
+    try:
+        if args.servidor:
+            print(f"API local em {url}")
+            print("Ctrl+C encerra.")
+            try:
+                servidor._thread.join()  # noqa: SLF001 — modo de desenvolvimento
+            except KeyboardInterrupt:
+                print()
+            return 0
+
+        import webview  # importado aqui para que os testes não exijam WebView2
+
+        webview.create_window(
+            TITULO,
+            url,
+            width=LARGURA,
+            height=ALTURA,
+            min_size=MINIMO,
+        )
+        # private_mode=False + storage_path fixo: ver Caminhos.webview2.
+        webview.start(
+            private_mode=False,
+            storage_path=str(config.caminhos.webview2),
+        )
+        return 0
+    finally:
+        servidor.parar()
+        log.info("%s encerrado", TITULO)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

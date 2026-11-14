@@ -1,0 +1,41 @@
+# Ambiente Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Segredos e configuração local
+.env
+.env.local
+
+# Dados do usuário (nunca versionar)
+*.db
+*.sqlite
+*.sqlite3
+logs/
+imports/
+backups/
+
+# Planilhas de trabalho — fixtures de teste entram pela exceção abaixo
+*.xlsx
+*.xls
+*.csv
+!tests/fixtures/**
+
+# Empacotamento
+build/
+dist/
+*.spec
+
+# Ferramentas
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# Sistema operacional
+Thumbs.db
+desktop.ini
+.DS_Store
