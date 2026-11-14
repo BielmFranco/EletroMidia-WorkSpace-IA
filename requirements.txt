@@ -1,0 +1,22 @@
+# Dependências de execução do AI Demand Manager.
+# As versões exatas testadas ficam em constraints.txt:
+#   pip install -r requirements.txt -c constraints.txt
+
+# Janela desktop (usa o runtime WebView2 do Windows via pythonnet)
+pywebview>=6.2,<7
+
+# API local em 127.0.0.1
+fastapi>=0.163,<1
+uvicorn>=0.54,<1
+
+# Persistência
+SQLAlchemy>=2.1,<3
+alembic>=1.20,<2
+
+# Leitura de planilhas
+pandas>=3.1,<4
+openpyxl>=3.1,<4
+xlrd>=2.0,<3          # necessário para o formato .xls legado
+
+# Configuração
+python-dotenv>=1.2,<2

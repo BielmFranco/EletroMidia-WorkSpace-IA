@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Token desta execução, injetado pelo servidor ao entregar a página. -->
+    <meta name="aidm-token" content="__API_TOKEN__" />
+    <title>AI Demand Manager</title>
+    <link rel="stylesheet" href="/assets/css/app.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="marca">
+          <svg class="marca-simbolo" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="4" width="5" height="16" rx="1.5" />
+            <rect x="9.5" y="4" width="5" height="11" rx="1.5" />
+            <rect x="17" y="4" width="5" height="7" rx="1.5" />
+          </svg>
+          <div class="marca-texto">
+            <strong>AI Demand</strong>
+            <span>Manager</span>
+          </div>
+        </div>
+
+        <nav class="nav" aria-label="Seções">
+          <button class="nav-item" type="button" data-view="dashboard" aria-current="page">Dashboard</button>
+          <button class="nav-item" type="button" data-view="kanban">Kanban</button>
+          <button class="nav-item" type="button" data-view="importacoes">Importações</button>
+          <button class="nav-item" type="button" data-view="analytics">Analytics</button>
+          <button class="nav-item" type="button" data-view="configuracoes">Configurações</button>
+        </nav>
+
+        <div class="rodape-sidebar">
+          <div class="estado" id="estado-conexao" data-estado="verificando">
+            <span class="ponto"></span>
+            <span class="estado-texto">Verificando…</span>
+          </div>
+          <p class="versao" id="versao-app"></p>
+        </div>
+      </aside>
+
+      <main class="conteudo">
+        <header class="topbar">
+          <h1 id="titulo-view">Dashboard</h1>
+        </header>
+
+        <section class="view" id="view-dashboard" data-view="dashboard">
+          <div class="vazio">
+            <h2>Nenhuma demanda ainda</h2>
+            <p>
+              Os indicadores aparecem aqui depois que existir demanda no banco.
+              Eles serão calculados a partir dos registros reais — nenhum número
+              de exemplo é exibido.
+            </p>
+            <p class="nota">Dashboard com dados reais chega na Fase 5.</p>
+          </div>
+        </section>
+
+        <section class="view" id="view-kanban" data-view="kanban" hidden>
+          <div class="vazio">
+            <h2>Quadro Kanban</h2>
+            <p>Backlog, A fazer, Em andamento, Em revisão e Concluído, com cards arrastáveis e movimentação gravada no banco.</p>
+            <p class="nota">Em construção — Fase 4.</p>
+          </div>
+        </section>
+
+        <section class="view" id="view-importacoes" data-view="importacoes" hidden>
+          <div class="vazio">
+            <h2>Importar planilha</h2>
+            <p>Leitura de .xlsx, .xls e .csv, com mapeamento de colunas, validação e prévia antes de gravar qualquer coisa.</p>
+            <p class="nota">Em construção — Fase 3.</p>
+          </div>
+        </section>
+
+        <section class="view" id="view-analytics" data-view="analytics" hidden>
+          <div class="vazio">
+            <h2>Analytics</h2>
+            <p>Distribuição por prioridade, carga por responsável e evolução das atividades ao longo do tempo.</p>
+            <p class="nota">Em construção — Fase 5.</p>
+          </div>
+        </section>
+
+        <section class="view" id="view-configuracoes" data-view="configuracoes" hidden>
+          <div class="cartao">
+            <h2>Configurações</h2>
+            <dl class="propriedades">
+              <dt>Pasta de dados</dt>
+              <dd id="cfg-pasta-dados">—</dd>
+              <dt>Versão</dt>
+              <dd id="cfg-versao">—</dd>
+              <dt>Assistente de IA</dt>
+              <dd id="cfg-ia">—</dd>
+            </dl>
+            <p class="nota" id="cfg-ia-nota"></p>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/assets/js/app.js"></script>
+  </body>
+</html>
