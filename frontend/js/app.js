@@ -28,7 +28,12 @@ export async function api(caminho, opcoes = {}) {
     let detalhe = `${resposta.status}`;
     try {
       const corpo = await resposta.json();
-      if (corpo?.detail) detalhe = corpo.detail;
+      if (typeof corpo?.detail === "string") {
+        detalhe = corpo.detail;
+      } else if (corpo?.detail) {
+        // 422 do Pydantic traz uma lista de erros; mostra de forma legível.
+        detalhe = JSON.stringify(corpo.detail);
+      }
     } catch {
       // Resposta sem JSON: o status já diz o suficiente.
     }
@@ -83,5 +88,226 @@ async function carregarSaude() {
   }
 }
 
+// ---------- Importação de planilhas ----------
+
+// Campos do ticket que o usuário pode alimentar da planilha. `obrigatorio`
+// marca o título; `palavras` tenta adivinhar a coluna pelo nome do cabeçalho.
+const CAMPOS_IMPORTACAO = [
+  { chave: "title", rotulo: "Título *", obrigatorio: true, palavras: ["titulo", "title", "demanda", "assunto", "tarefa"] },
+  { chave: "priority", rotulo: "Prioridade", palavras: ["prioridade", "priority", "prio"] },
+  { chave: "due_date", rotulo: "Prazo", palavras: ["prazo", "data", "vencimento", "due"] },
+  { chave: "assignee", rotulo: "Responsável", palavras: ["responsavel", "assignee", "owner", "resp"] },
+  { chave: "category", rotulo: "Categoria", palavras: ["categoria", "category", "tipo"] },
+  { chave: "description", rotulo: "Descrição", palavras: ["descricao", "description", "detalhe", "obs"] },
+  { chave: "external_id", rotulo: "ID externo (dedup)", palavras: ["id", "ext", "external", "codigo", "chave"] },
+];
+
+const arquivo = { nome: null, conteudo_b64: null, cabecalhos: [] };
+
+const el = (id) => document.getElementById(id);
+
+function semAcento(texto) {
+  return texto.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+/** Lê o arquivo escolhido e devolve o conteúdo em base64. */
+async function lerBase64(file) {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binario = "";
+  for (const b of bytes) binario += String.fromCharCode(b);
+  return btoa(binario);
+}
+
+function mostrarErroImp(mensagem) {
+  const alvo = el("imp-erro");
+  alvo.textContent = mensagem;
+  alvo.hidden = false;
+}
+
+function limparErroImp() {
+  el("imp-erro").hidden = true;
+}
+
+/** Procura, para um campo, o cabeçalho cujo nome mais combina.
+ *
+ * Casa por palavra inteira (token), não por substring: "id" não pode casar
+ * com "prior-id-ade". Só palavras longas (4+) casam como pedaço, para pegar
+ * "prioridade" a partir de "prio".
+ */
+function adivinharColuna(campo) {
+  for (const header of arquivo.cabecalhos) {
+    const nome = semAcento(header);
+    const tokens = nome.split(/[^a-z0-9]+/).filter(Boolean);
+    const combina = campo.palavras.some(
+      (p) => tokens.includes(p) || nome === p || (p.length >= 4 && nome.includes(p)),
+    );
+    if (combina) return header;
+  }
+  return "";
+}
+
+/** Monta um <select> de cabeçalhos para um campo do ticket. */
+function montarSelect(campo) {
+  const select = document.createElement("select");
+  select.dataset.campo = campo.chave;
+
+  const vazio = document.createElement("option");
+  vazio.value = "";
+  vazio.textContent = campo.obrigatorio ? "— escolher —" : "— não importar —";
+  select.append(vazio);
+
+  for (const header of arquivo.cabecalhos) {
+    const opcao = document.createElement("option");
+    opcao.value = header;
+    opcao.textContent = header;
+    select.append(opcao);
+  }
+
+  select.value = adivinharColuna(campo);
+  return select;
+}
+
+function montarMapeamento() {
+  const lista = el("imp-campos");
+  lista.textContent = "";
+  for (const campo of CAMPOS_IMPORTACAO) {
+    const dt = document.createElement("dt");
+    dt.textContent = campo.rotulo;
+    const dd = document.createElement("dd");
+    dd.append(montarSelect(campo));
+    lista.append(dt, dd);
+  }
+  el("imp-mapeamento").hidden = false;
+}
+
+/** Lê os selects e monta o objeto de mapeamento para a API. */
+function lerMapa() {
+  const mapa = {};
+  for (const select of el("imp-campos").querySelectorAll("select")) {
+    if (select.value) mapa[select.dataset.campo] = select.value;
+  }
+  return mapa;
+}
+
+async function analisar() {
+  limparErroImp();
+  el("imp-mapeamento").hidden = true;
+  el("imp-previa-box").hidden = true;
+  el("imp-sucesso").hidden = true;
+
+  const file = el("imp-arquivo").files[0];
+  if (!file) {
+    mostrarErroImp("Escolha um arquivo .xlsx ou .csv primeiro.");
+    return;
+  }
+
+  try {
+    arquivo.nome = file.name;
+    arquivo.conteudo_b64 = await lerBase64(file);
+    const dados = await api("/importacoes/analise", {
+      method: "POST",
+      body: JSON.stringify({ nome: arquivo.nome, conteudo_b64: arquivo.conteudo_b64 }),
+    });
+    arquivo.cabecalhos = dados.cabecalhos;
+    montarMapeamento();
+  } catch (erro) {
+    mostrarErroImp(`Não foi possível ler o arquivo: ${erro.message}`);
+  }
+}
+
+function montarResumo(previa) {
+  const resumo = el("imp-resumo");
+  resumo.textContent = "";
+  const itens = [
+    { classe: "ok", num: previa.validos, texto: "entram" },
+    { classe: "dup", num: previa.duplicados.length, texto: "duplicadas" },
+    { classe: "rej", num: previa.rejeitados.length, texto: "recusadas" },
+  ];
+  for (const item of itens) {
+    const li = document.createElement("li");
+    li.className = item.classe;
+    const num = document.createElement("span");
+    num.className = "num";
+    num.textContent = item.num;
+    li.append(num, document.createTextNode(item.texto));
+    resumo.append(li);
+  }
+
+  const caixa = el("imp-rejeitados");
+  const lista = el("imp-rejeitados-lista");
+  lista.textContent = "";
+  if (previa.rejeitados.length) {
+    for (const r of previa.rejeitados) {
+      const li = document.createElement("li");
+      li.textContent = `Linha ${r.linha}: ${r.motivo}`;
+      lista.append(li);
+    }
+    caixa.hidden = false;
+  } else {
+    caixa.hidden = true;
+  }
+
+  el("imp-importar").disabled = previa.validos === 0;
+}
+
+async function verPrevia() {
+  limparErroImp();
+  el("imp-sucesso").hidden = true;
+
+  const mapa = lerMapa();
+  if (!mapa.title) {
+    mostrarErroImp("Escolha a coluna do título antes de ver a prévia.");
+    return;
+  }
+
+  try {
+    const previa = await api("/importacoes/previa", {
+      method: "POST",
+      body: JSON.stringify({
+        nome: arquivo.nome,
+        conteudo_b64: arquivo.conteudo_b64,
+        mapa,
+      }),
+    });
+    montarResumo(previa);
+    el("imp-previa-box").hidden = false;
+  } catch (erro) {
+    mostrarErroImp(erro.message);
+  }
+}
+
+async function importar() {
+  limparErroImp();
+  const mapa = lerMapa();
+
+  try {
+    const resultado = await api("/importacoes", {
+      method: "POST",
+      body: JSON.stringify({
+        nome: arquivo.nome,
+        conteudo_b64: arquivo.conteudo_b64,
+        mapa,
+      }),
+    });
+    const sucesso = el("imp-sucesso");
+    sucesso.textContent = `Importação ${resultado.status}: ${resultado.criados} demanda(s) gravada(s).`;
+    sucesso.hidden = false;
+    el("imp-importar").disabled = true;
+    // Atualiza o indicador do banco e esconde a prévia já consumida.
+    el("imp-previa-box").hidden = true;
+    carregarSaude();
+  } catch (erro) {
+    mostrarErroImp(erro.message);
+  }
+}
+
+function ligarImportacao() {
+  el("imp-analisar")?.addEventListener("click", analisar);
+  el("imp-previa")?.addEventListener("click", verPrevia);
+  el("imp-importar")?.addEventListener("click", importar);
+}
+
 ligarNavegacao();
+ligarImportacao();
 carregarSaude();

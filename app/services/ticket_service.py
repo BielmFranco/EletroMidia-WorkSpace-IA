@@ -67,8 +67,14 @@ def criar_ticket(
     dados: TicketCriar,
     *,
     origem: OrigemAlteracao = OrigemAlteracao.MANUAL,
+    commit: bool = True,
 ) -> Ticket:
-    """Cria um ticket. Sem status informado, nasce na primeira coluna."""
+    """Cria um ticket. Sem status informado, nasce na primeira coluna.
+
+    `commit=False` deixa a transação aberta para o chamador: a importação cria
+    muitos tickets e fecha tudo num commit só, para que um erro no meio desfaça
+    o lote inteiro em vez de deixar metade gravada.
+    """
     if dados.status_id is None:
         coluna = kanban_service.primeira_coluna(sessao)
     else:
@@ -89,7 +95,8 @@ def criar_ticket(
     sessao.add(ticket)
     sessao.flush()  # garante o id antes de registrar o histórico
     _registrar(sessao, ticket, ACAO_CRIADO, origem=origem, novo=ticket.title)
-    sessao.commit()
+    if commit:
+        sessao.commit()
     return ticket
 
 

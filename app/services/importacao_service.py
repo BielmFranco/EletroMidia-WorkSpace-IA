@@ -1,0 +1,201 @@
+"""Importação de planilha: prévia sem gravar e gravação transacional.
+
+Duas funções públicas:
+
+- `preparar` lê a tabela já lida pelo leitor, aplica o mapeamento e a
+  validação, e devolve o que entraria, o que seria recusado e o que é
+  duplicata. Não escreve nada no banco.
+- `executar` chama `preparar` e grava os válidos numa transação única, mais a
+  linha de `imports` que dá rastreabilidade a cada ticket criado.
+
+Dedup: o banco garante unicidade de `external_id` só dentro de uma mesma
+importação (UNIQUE source_import_id + external_id). Reimportar o mesmo arquivo
+geraria outro `import_id`, então o banco não barraria — por isso o dedup entre
+importações é feito aqui: pula a linha cujo `external_id` já existe em algum
+ticket não excluído, e também a segunda ocorrência dentro do próprio arquivo.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import DadosInvalidos
+from app.database import models
+from app.database.models import OrigemAlteracao, StatusImportacao
+from app.importacao import normalizacao
+from app.importacao.leitor import TabelaPlanilha
+from app.schemas.importacao import MapeamentoColunas
+from app.schemas.ticket import TicketCriar
+from app.services import ticket_service
+
+
+@dataclass(frozen=True)
+class LinhaRejeitada:
+    """Uma linha que não entra, com o número (1 = primeira linha de dados)."""
+
+    linha: int
+    motivo: str
+
+
+@dataclass
+class PreviaImportacao:
+    """O que aconteceria se o usuário confirmasse. Nenhuma escrita até aqui."""
+
+    validos: list[TicketCriar] = field(default_factory=list)
+    rejeitados: list[LinhaRejeitada] = field(default_factory=list)
+    duplicados: list[int] = field(default_factory=list)
+
+    @property
+    def total(self) -> int:
+        return len(self.validos) + len(self.rejeitados) + len(self.duplicados)
+
+    def status(self) -> StatusImportacao:
+        """Classifica o resultado para registrar em `imports`."""
+        if not self.validos:
+            return StatusImportacao.ERRO
+        if self.rejeitados or self.duplicados:
+            return StatusImportacao.PARCIAL
+        return StatusImportacao.CONCLUIDA
+
+
+def _externos_existentes(sessao: Session) -> set[str]:
+    """external_id de todos os tickets não excluídos. Base do dedup entre arquivos."""
+    consulta = select(models.Ticket.external_id).where(
+        models.Ticket.external_id.is_not(None),
+        models.Ticket.excluido_em.is_(None),
+    )
+    return {valor for valor in sessao.scalars(consulta) if valor}
+
+
+def _indices(tabela: TabelaPlanilha, mapa: MapeamentoColunas) -> dict[str, int]:
+    """Posição de cada coluna mapeada no cabeçalho. Coluna ausente é erro de mapeamento."""
+    posicao = {nome: i for i, nome in enumerate(tabela.cabecalhos)}
+    faltando = [c for c in mapa.colunas_usadas() if c not in posicao]
+    if faltando:
+        raise DadosInvalidos(
+            "O mapeamento aponta para colunas que não existem na planilha: "
+            + ", ".join(repr(c) for c in faltando)
+        )
+    return posicao
+
+
+def _campos_da_linha(
+    linha: list[str | None], mapa: MapeamentoColunas, posicao: dict[str, int]
+) -> dict[str, object]:
+    """Monta os campos do ticket a partir de uma linha, já normalizando tipos.
+
+    Pode levantar DadosInvalidos (prioridade/data inválidas). O título vazio é
+    deixado para o schema do ticket recusar, para a mensagem sair padronizada.
+    """
+
+    def valor(coluna: str | None) -> str | None:
+        if coluna is None:
+            return None
+        return linha[posicao[coluna]]
+
+    # Célula de título vazia vira "" (não None): assim o validador do ticket
+    # recusa com a mensagem em português "O título do ticket não pode ser
+    # vazio.", em vez do erro de tipo em inglês do Pydantic.
+    campos: dict[str, object] = {"title": valor(mapa.title) or ""}
+
+    if mapa.description:
+        campos["description"] = valor(mapa.description)
+    if mapa.assignee:
+        campos["assignee"] = valor(mapa.assignee)
+    if mapa.category:
+        campos["category"] = valor(mapa.category)
+    if mapa.external_id:
+        campos["external_id"] = valor(mapa.external_id)
+
+    bruto_prioridade = valor(mapa.priority) if mapa.priority else None
+    if bruto_prioridade is not None:
+        campos["priority"] = normalizacao.prioridade(bruto_prioridade)
+
+    bruto_data = valor(mapa.due_date) if mapa.due_date else None
+    if bruto_data is not None:
+        campos["due_date"] = normalizacao.data(bruto_data)
+
+    return campos
+
+
+def preparar(
+    sessao: Session, tabela: TabelaPlanilha, mapa: MapeamentoColunas
+) -> PreviaImportacao:
+    """Valida linha a linha sem gravar. Classifica em válido, rejeitado, duplicado."""
+    posicao = _indices(tabela, mapa)
+    existentes = _externos_existentes(sessao)
+    vistos_no_arquivo: set[str] = set()
+    previa = PreviaImportacao()
+
+    for numero, linha in enumerate(tabela.linhas, start=1):
+        try:
+            campos = _campos_da_linha(linha, mapa, posicao)
+        except DadosInvalidos as erro:
+            previa.rejeitados.append(LinhaRejeitada(numero, str(erro)))
+            continue
+
+        externo = campos.get("external_id")
+        if isinstance(externo, str) and (
+            externo in existentes or externo in vistos_no_arquivo
+        ):
+            previa.duplicados.append(numero)
+            continue
+
+        try:
+            ticket = TicketCriar(**campos)
+        except ValidationError as erro:
+            previa.rejeitados.append(LinhaRejeitada(numero, _motivo(erro)))
+            continue
+
+        previa.validos.append(ticket)
+        if isinstance(externo, str):
+            vistos_no_arquivo.add(externo)
+
+    return previa
+
+
+def _motivo(erro: ValidationError) -> str:
+    """Primeira mensagem de um erro de validação, em texto curto para a tela."""
+    problemas = erro.errors()
+    if not problemas:
+        return "Linha inválida."
+    primeiro = problemas[0]
+    campo = ".".join(str(p) for p in primeiro.get("loc", ())) or "campo"
+    return f"{campo}: {primeiro.get('msg', 'valor inválido')}"
+
+
+def executar(
+    sessao: Session,
+    *,
+    nome_arquivo: str,
+    tabela: TabelaPlanilha,
+    mapa: MapeamentoColunas,
+) -> models.Importacao:
+    """Grava os tickets válidos e a linha de importação numa transação única.
+
+    Devolve o registro de `imports`, de onde saem a contagem e o status
+    (concluída, parcial ou erro). Nada é gravado parcialmente: um erro no meio
+    desfaz o lote inteiro.
+    """
+    previa = preparar(sessao, tabela, mapa)
+
+    importacao = models.Importacao(
+        filename=nome_arquivo,
+        records_count=len(previa.validos),
+        status=previa.status(),
+    )
+    sessao.add(importacao)
+    sessao.flush()  # id da importação, para carimbar cada ticket
+
+    for ticket in previa.validos:
+        dados = ticket.model_copy(update={"source_import_id": importacao.id})
+        ticket_service.criar_ticket(
+            sessao, dados, origem=OrigemAlteracao.IMPORTACAO, commit=False
+        )
+
+    sessao.commit()
+    return importacao

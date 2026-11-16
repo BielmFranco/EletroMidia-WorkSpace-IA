@@ -277,3 +277,164 @@ body {
   margin: 0;
   word-break: break-all;
 }
+
+/* ---------- Importação ---------- */
+
+.cartao-largo {
+  max-width: 760px;
+}
+
+.botao {
+  appearance: none;
+  border: 1px solid var(--border-forte);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 550;
+  padding: 9px 16px;
+  border-radius: var(--raio-pequeno);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+
+.botao:hover {
+  background: var(--border);
+}
+
+.botao:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 1px;
+}
+
+.botao:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.botao-primario {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-contrast);
+}
+
+.botao-primario:hover {
+  background: var(--brand-ink);
+  border-color: var(--brand-ink);
+}
+
+.imp-linha {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+
+#imp-arquivo {
+  color: var(--text-2);
+  font: inherit;
+  max-width: 100%;
+}
+
+.imp-etapa {
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+}
+
+.imp-etapa h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.imp-etapa h4 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--amber);
+}
+
+.mapa {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 10px 20px;
+  margin: 16px 0 20px;
+  align-items: center;
+}
+
+.mapa dt {
+  color: var(--text-2);
+}
+
+.mapa dd {
+  margin: 0;
+}
+
+.mapa select {
+  width: 100%;
+  appearance: none;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-forte);
+  border-radius: var(--raio-pequeno);
+  padding: 8px 10px;
+  font: inherit;
+}
+
+.mapa select:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 1px;
+}
+
+.imp-resumo {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.imp-resumo li {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--raio-pequeno);
+  padding: 10px 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.imp-resumo .num {
+  font-size: 18px;
+  font-weight: 650;
+  margin-right: 6px;
+}
+
+.imp-resumo li.ok .num {
+  color: var(--green);
+}
+.imp-resumo li.dup .num {
+  color: var(--amber);
+}
+.imp-resumo li.rej .num {
+  color: var(--red);
+}
+
+.imp-rejeitados ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.imp-erro {
+  margin-top: 14px;
+  color: var(--red);
+  font-size: 13px;
+}
+
+.imp-sucesso {
+  margin-top: 18px;
+  color: var(--green);
+  font-weight: 550;
+}
