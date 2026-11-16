@@ -7,6 +7,8 @@ token no cabeçalho.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
 import sys
 from pathlib import Path
@@ -20,8 +22,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import __version__
 from app.api import seguranca
 from app.core.config import Configuracao
-from app.core.exceptions import ConfiguracaoInvalida
+from app.core.exceptions import ConfiguracaoInvalida, DadosInvalidos
 from app.database import models
+from app.importacao import leitor
+from app.importacao.leitor import TabelaPlanilha
+from app.schemas.importacao import ArquivoRecebido, PedidoImportacao
+from app.services import importacao_service
 
 log = logging.getLogger(__name__)
 
@@ -102,6 +108,82 @@ def criar_app(
             "pasta_dados": str(config.caminhos.raiz),
             "colunas_kanban": colunas,
         }
+
+    # --- Importação de planilhas -------------------------------------------
+    # Fluxo: `analise` devolve os cabeçalhos para o usuário mapear; `previa`
+    # mostra o que entraria, sem gravar; `POST /importacoes` grava de fato.
+    AMOSTRA = 5  # linhas de exemplo devolvidas à tela
+
+    def _ler_arquivo(arquivo: ArquivoRecebido) -> TabelaPlanilha:
+        """Decodifica o base64 e lê a planilha. Erros viram 400 com texto claro."""
+        try:
+            conteudo = base64.b64decode(arquivo.conteudo_b64, validate=True)
+        except (binascii.Error, ValueError) as erro:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Conteúdo do arquivo inválido (base64).",
+            ) from erro
+        try:
+            return leitor.ler(arquivo.nome, conteudo)
+        except DadosInvalidos as erro:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
+            ) from erro
+
+    @api.post("/importacoes/analise")
+    async def analisar(arquivo: ArquivoRecebido) -> dict:
+        """Lê só os cabeçalhos e uma amostra, para montar o mapeamento na tela."""
+        tabela = _ler_arquivo(arquivo)
+        return {
+            "cabecalhos": tabela.cabecalhos,
+            "total_linhas": tabela.total_linhas,
+            "amostra": tabela.linhas[:AMOSTRA],
+        }
+
+    @api.post("/importacoes/previa")
+    async def previa(pedido: PedidoImportacao) -> dict:
+        """Mostra o que entraria, o que seria recusado e o que é duplicata. Não grava."""
+        tabela = _ler_arquivo(pedido)
+        with fabrica_sessao() as sessao:
+            try:
+                resultado = importacao_service.preparar(sessao, tabela, pedido.mapa)
+            except DadosInvalidos as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
+                ) from erro
+        return {
+            "total": resultado.total,
+            "validos": len(resultado.validos),
+            "duplicados": resultado.duplicados,
+            "rejeitados": [
+                {"linha": r.linha, "motivo": r.motivo} for r in resultado.rejeitados
+            ],
+            "titulos_validos": [t.title for t in resultado.validos[:AMOSTRA]],
+            "status": resultado.status().value,
+        }
+
+    @api.post("/importacoes", status_code=status.HTTP_201_CREATED)
+    async def importar(pedido: PedidoImportacao) -> dict:
+        """Grava os tickets válidos numa transação única. É o clique de confirmação."""
+        tabela = _ler_arquivo(pedido)
+        with fabrica_sessao() as sessao:
+            try:
+                importacao = importacao_service.executar(
+                    sessao,
+                    nome_arquivo=pedido.nome,
+                    tabela=tabela,
+                    mapa=pedido.mapa,
+                )
+            except DadosInvalidos as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
+                ) from erro
+            return {
+                "id": importacao.id,
+                "arquivo": importacao.filename,
+                "criados": importacao.records_count,
+                "status": importacao.status.value,
+            }
 
     app.include_router(api)
 
