@@ -84,6 +84,38 @@ def test_mover_troca_coluna_e_registra(sessao) -> None:
     assert any(h.action == ticket_service.ACAO_MOVIDO for h in ticket.historico)
 
 
+def test_mover_insere_no_indice_e_renumera(sessao) -> None:
+    coluna = kanban_service.primeira_coluna(sessao).id
+    a = ticket_service.criar_ticket(sessao, TicketCriar(title="A"))
+    b = ticket_service.criar_ticket(sessao, TicketCriar(title="B"))
+    c = ticket_service.criar_ticket(sessao, TicketCriar(title="C"))
+
+    # Move C para o topo (índice 0) da mesma coluna.
+    ticket_service.mover_ticket(sessao, c.id, coluna_id=coluna, posicao=0)
+
+    ordem = [t.title for t in ticket_service._tickets_ordenados(sessao, coluna)]
+    assert ordem == ["C", "A", "B"]
+    posicoes = [t.position for t in ticket_service._tickets_ordenados(sessao, coluna)]
+    assert posicoes == [0, 1, 2]  # contíguas, sem buraco
+
+
+def test_mover_entre_colunas_renumera_as_duas(sessao) -> None:
+    origem = kanban_service.primeira_coluna(sessao).id
+    destino = _coluna(sessao, "Em andamento").id
+    a = ticket_service.criar_ticket(sessao, TicketCriar(title="A"))
+    b = ticket_service.criar_ticket(sessao, TicketCriar(title="B"))
+    _c = ticket_service.criar_ticket(sessao, TicketCriar(title="C"))
+
+    ticket_service.mover_ticket(sessao, b.id, coluna_id=destino, posicao=0)
+
+    sobra = ticket_service._tickets_ordenados(sessao, origem)
+    assert [t.title for t in sobra] == ["A", "C"]
+    assert [t.position for t in sobra] == [0, 1]  # origem reindexada
+    chegou = ticket_service._tickets_ordenados(sessao, destino)
+    assert [t.title for t in chegou] == ["B"]
+    assert chegou[0].position == 0
+
+
 def test_excluir_e_soft_delete(sessao) -> None:
     ticket = ticket_service.criar_ticket(sessao, TicketCriar(title="Excluir"))
 

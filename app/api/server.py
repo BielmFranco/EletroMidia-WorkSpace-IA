@@ -22,12 +22,18 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import __version__
 from app.api import seguranca
 from app.core.config import Configuracao
-from app.core.exceptions import ConfiguracaoInvalida, DadosInvalidos
+from app.core.exceptions import (
+    ConfiguracaoInvalida,
+    DadosInvalidos,
+    RecursoNaoEncontrado,
+)
 from app.database import models
+from app.database.models import Ticket
 from app.importacao import leitor
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao
-from app.services import importacao_service
+from app.schemas.ticket import TicketMover
+from app.services import importacao_service, kanban_service, ticket_service
 
 log = logging.getLogger(__name__)
 
@@ -184,6 +190,57 @@ def criar_app(
                 "criados": importacao.records_count,
                 "status": importacao.status.value,
             }
+
+    # --- Kanban -------------------------------------------------------------
+
+    def _ticket_json(ticket: Ticket) -> dict:
+        """Serializa um ticket para a tela. Enum vira valor; data vira ISO."""
+        return {
+            "id": ticket.id,
+            "title": ticket.title,
+            "description": ticket.description,
+            "priority": ticket.priority.value,
+            "due_date": ticket.due_date.isoformat() if ticket.due_date else None,
+            "assignee": ticket.assignee,
+            "category": ticket.category,
+            "position": ticket.position,
+            "status_id": ticket.status_id,
+        }
+
+    @api.get("/kanban")
+    async def kanban() -> dict:
+        """Colunas na ordem do quadro, cada uma com seus tickets vivos ordenados."""
+        with fabrica_sessao() as sessao:
+            colunas = kanban_service.listar_colunas(sessao)
+            tickets = ticket_service.listar_tickets(sessao)
+            por_coluna: dict[int, list[dict]] = {c.id: [] for c in colunas}
+            for ticket in tickets:
+                por_coluna.setdefault(ticket.status_id, []).append(
+                    _ticket_json(ticket)
+                )
+            return {
+                "colunas": [
+                    {"id": c.id, "name": c.name, "tickets": por_coluna[c.id]}
+                    for c in colunas
+                ]
+            }
+
+    @api.post("/tickets/{ticket_id}/mover")
+    async def mover(ticket_id: int, destino: TicketMover) -> dict:
+        """Persiste um arrasto: move o ticket para a coluna e o índice dados."""
+        with fabrica_sessao() as sessao:
+            try:
+                ticket = ticket_service.mover_ticket(
+                    sessao,
+                    ticket_id,
+                    coluna_id=destino.coluna_id,
+                    posicao=destino.posicao,
+                )
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            return _ticket_json(ticket)
 
     app.include_router(api)
 

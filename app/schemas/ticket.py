@@ -52,6 +52,16 @@ class TicketCriar(BaseModel):
         return _limpar(valor)
 
 
+class TicketMover(BaseModel):
+    """Destino de um arrasto no Kanban: coluna e índice onde soltar."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    coluna_id: int
+    # Índice 0-based na coluna destino; ausente joga o card no fim.
+    posicao: int | None = None
+
+
 class TicketEditar(BaseModel):
     """Campos editáveis. Só o que for enviado é alterado (`exclude_unset`)."""
 

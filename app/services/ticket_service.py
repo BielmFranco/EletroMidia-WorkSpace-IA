@@ -147,6 +147,28 @@ def editar_ticket(
     return ticket
 
 
+def _tickets_ordenados(
+    sessao: Session, coluna_id: int, *, excluir_id: int | None = None
+) -> list[Ticket]:
+    """Tickets vivos de uma coluna, em ordem, opcionalmente sem um deles."""
+    consulta = (
+        select(Ticket)
+        .where(Ticket.status_id == coluna_id, Ticket.excluido_em.is_(None))
+        .order_by(Ticket.position, Ticket.id)
+    )
+    tickets = list(sessao.scalars(consulta))
+    if excluir_id is not None:
+        tickets = [t for t in tickets if t.id != excluir_id]
+    return tickets
+
+
+def _reindexar(tickets: list[Ticket]) -> None:
+    """Renumera posições para 0..n-1 contíguos, na ordem da lista."""
+    for indice, ticket in enumerate(tickets):
+        if ticket.position != indice:
+            ticket.position = indice
+
+
 def mover_ticket(
     sessao: Session,
     ticket_id: int,
@@ -155,17 +177,27 @@ def mover_ticket(
     posicao: int | None = None,
     origem: OrigemAlteracao = OrigemAlteracao.MANUAL,
 ) -> Ticket:
-    """Move o ticket para outra coluna e/ou posição. Persiste o arrasto do Kanban."""
+    """Move o ticket para uma coluna e índice, renumerando as posições.
+
+    `posicao` é o índice 0-based onde o card deve ficar; None joga no fim.
+    Insere na lista da coluna destino e renumera 0..n-1, para que soltar no
+    meio não deixe posições repetidas ou buracos. Trocando de coluna, a origem
+    também é renumerada e a mudança vira histórico. Reordenar dentro da mesma
+    coluna não gera histórico — não é uma troca de status.
+    """
     ticket = obter_ticket(sessao, ticket_id)
     coluna = kanban_service.obter_coluna(sessao, coluna_id)
-
     antiga = ticket.status_id
+
+    destino = _tickets_ordenados(sessao, coluna.id, excluir_id=ticket.id)
+    indice = len(destino) if posicao is None else max(0, min(posicao, len(destino)))
+    destino.insert(indice, ticket)
+
     ticket.status_id = coluna.id
-    ticket.position = (
-        _proxima_posicao(sessao, coluna.id) if posicao is None else posicao
-    )
+    _reindexar(destino)
 
     if antiga != coluna.id:
+        _reindexar(_tickets_ordenados(sessao, antiga, excluir_id=ticket.id))
         _registrar(
             sessao,
             ticket,

@@ -438,3 +438,139 @@ body {
   color: var(--green);
   font-weight: 550;
 }
+
+/* ---------- Kanban ---------- */
+
+.quadro {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  height: 100%;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.coluna {
+  flex: 0 0 272px;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--raio);
+}
+
+.coluna-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.coluna-nome {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.coluna-contagem {
+  min-width: 22px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.coluna-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  overflow-y: auto;
+  min-height: 80px;
+  flex: 1;
+}
+
+.card {
+  background: var(--surface-2);
+  border: 1px solid var(--border-forte);
+  border-left: 3px solid var(--border-forte);
+  border-radius: var(--raio-pequeno);
+  padding: 11px 12px;
+  cursor: grab;
+}
+
+.card:active {
+  cursor: grabbing;
+}
+
+.card.arrastando {
+  opacity: 0.4;
+}
+
+.card-titulo {
+  margin: 0 0 9px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+.card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.prio {
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--bg);
+}
+
+.prio-critica {
+  background: var(--p-critica);
+}
+.prio-alta {
+  background: var(--p-alta);
+}
+.prio-media {
+  background: var(--p-media);
+}
+.prio-baixa {
+  background: var(--p-baixa);
+}
+
+/* A borda esquerda do card ecoa a prioridade. */
+.card:has(.prio-critica) {
+  border-left-color: var(--p-critica);
+}
+.card:has(.prio-alta) {
+  border-left-color: var(--p-alta);
+}
+.card:has(.prio-media) {
+  border-left-color: var(--p-media);
+}
+.card:has(.prio-baixa) {
+  border-left-color: var(--p-baixa);
+}
+
+.card-prazo {
+  font-variant-numeric: tabular-nums;
+}
+
+.coluna-vazia {
+  margin: 6px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-3);
+}
