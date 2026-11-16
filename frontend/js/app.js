@@ -53,6 +53,8 @@ function mostrarView(nome) {
     else botao.removeAttribute("aria-current");
   }
   document.getElementById("titulo-view").textContent = TITULOS[nome] ?? nome;
+  // O quadro é recarregado ao abrir a aba, para refletir importações recentes.
+  if (nome === "kanban") carregarKanban();
 }
 
 function ligarNavegacao() {
@@ -306,6 +308,157 @@ function ligarImportacao() {
   el("imp-analisar")?.addEventListener("click", analisar);
   el("imp-previa")?.addEventListener("click", verPrevia);
   el("imp-importar")?.addEventListener("click", importar);
+}
+
+// ---------- Kanban ----------
+
+// Rótulo curto de cada prioridade no card.
+const ROTULO_PRIO = {
+  critica: "Crítica",
+  alta: "Alta",
+  media: "Média",
+  baixa: "Baixa",
+};
+
+let arrastando = null; // elemento do card em arrasto
+
+/** Monta o elemento de um card. textContent em tudo: título é dado do usuário. */
+function montarCard(ticket) {
+  const card = document.createElement("article");
+  card.className = "card";
+  card.draggable = true;
+  card.dataset.id = ticket.id;
+
+  const titulo = document.createElement("p");
+  titulo.className = "card-titulo";
+  titulo.textContent = ticket.title;
+  card.append(titulo);
+
+  const meta = document.createElement("div");
+  meta.className = "card-meta";
+  const prio = document.createElement("span");
+  prio.className = `prio prio-${ticket.priority}`;
+  prio.textContent = ROTULO_PRIO[ticket.priority] ?? ticket.priority;
+  meta.append(prio);
+  if (ticket.assignee) {
+    const resp = document.createElement("span");
+    resp.className = "card-resp";
+    resp.textContent = ticket.assignee;
+    meta.append(resp);
+  }
+  if (ticket.due_date) {
+    const prazo = document.createElement("span");
+    prazo.className = "card-prazo";
+    prazo.textContent = ticket.due_date.split("-").reverse().join("/");
+    meta.append(prazo);
+  }
+  card.append(meta);
+
+  card.addEventListener("dragstart", () => {
+    arrastando = card;
+    requestAnimationFrame(() => card.classList.add("arrastando"));
+  });
+  card.addEventListener("dragend", () => {
+    card.classList.remove("arrastando");
+    arrastando = null;
+  });
+  return card;
+}
+
+/** Card antes do qual soltar, dado o Y do cursor na coluna. */
+function cardDeReferencia(corpo, y) {
+  const cards = [...corpo.querySelectorAll(".card:not(.arrastando)")];
+  return cards.find((card) => {
+    const r = card.getBoundingClientRect();
+    return y < r.top + r.height / 2;
+  });
+}
+
+function atualizarContagens() {
+  for (const coluna of document.querySelectorAll(".coluna")) {
+    const n = coluna.querySelectorAll(".card").length;
+    coluna.querySelector(".coluna-contagem").textContent = n;
+    coluna.querySelector(".coluna-vazia").hidden = n > 0;
+  }
+}
+
+/** Grava o arrasto: lê coluna e índice do DOM e chama a API. Reverte se falhar. */
+async function soltarEm(corpo) {
+  if (!arrastando) return;
+  const colunaId = Number(corpo.dataset.colunaId);
+  const indice = [...corpo.querySelectorAll(".card")].indexOf(arrastando);
+  const id = arrastando.dataset.id;
+
+  atualizarContagens();
+  try {
+    await api(`/tickets/${id}/mover`, {
+      method: "POST",
+      body: JSON.stringify({ coluna_id: colunaId, posicao: indice }),
+    });
+  } catch (erro) {
+    // Falhou: recarrega a verdade do servidor e avisa.
+    el("kanban-erro").textContent = `Não foi possível mover o card: ${erro.message}`;
+    el("kanban-erro").hidden = false;
+    carregarKanban();
+  }
+}
+
+function montarColuna(coluna) {
+  const bloco = document.createElement("section");
+  bloco.className = "coluna";
+
+  const cabecalho = document.createElement("header");
+  cabecalho.className = "coluna-cabecalho";
+  const nome = document.createElement("span");
+  nome.className = "coluna-nome";
+  nome.textContent = coluna.name;
+  const contagem = document.createElement("span");
+  contagem.className = "coluna-contagem";
+  contagem.textContent = coluna.tickets.length;
+  cabecalho.append(nome, contagem);
+
+  const corpo = document.createElement("div");
+  corpo.className = "coluna-corpo";
+  corpo.dataset.colunaId = coluna.id;
+  for (const ticket of coluna.tickets) corpo.append(montarCard(ticket));
+
+  const vazia = document.createElement("p");
+  vazia.className = "coluna-vazia";
+  vazia.textContent = "Vazia";
+  vazia.hidden = coluna.tickets.length > 0;
+  corpo.append(vazia);
+
+  corpo.addEventListener("dragover", (evento) => {
+    evento.preventDefault(); // permite o drop
+    if (!arrastando) return;
+    const referencia = cardDeReferencia(corpo, evento.clientY);
+    if (referencia) corpo.insertBefore(arrastando, referencia);
+    else corpo.insertBefore(arrastando, vazia); // antes do rótulo "Vazia"
+  });
+  corpo.addEventListener("drop", (evento) => {
+    evento.preventDefault();
+    soltarEm(corpo);
+  });
+
+  bloco.append(cabecalho, corpo);
+  return bloco;
+}
+
+function renderQuadro(colunas) {
+  const quadro = el("quadro");
+  quadro.textContent = "";
+  for (const coluna of colunas) quadro.append(montarColuna(coluna));
+}
+
+async function carregarKanban() {
+  try {
+    const dados = await api("/kanban");
+    renderQuadro(dados.colunas);
+    el("kanban-erro").hidden = true;
+  } catch (erro) {
+    el("kanban-erro").textContent = `Falha ao carregar o quadro: ${erro.message}`;
+    el("kanban-erro").hidden = false;
+  }
 }
 
 ligarNavegacao();
