@@ -7,6 +7,7 @@ O console do Windows erra acentos no stdout; o arquivo é gravado em UTF-8 e
 from __future__ import annotations
 
 import logging
+import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -34,13 +35,13 @@ def configurar(pasta_logs: Path, nivel: str = "INFO") -> Path:
     arquivo_handler.setFormatter(logging.Formatter(_FORMATO))
     raiz.addHandler(arquivo_handler)
 
-    console = logging.StreamHandler()
-    console.setFormatter(logging.Formatter(_FORMATO))
-    raiz.addHandler(console)
-
-    # O uvicorn instala os próprios handlers; sem isto cada linha sai duplicada.
-    for nome in ("uvicorn", "uvicorn.access", "uvicorn.error"):
-        logging.getLogger(nome).propagate = False
+    # Sob pythonw.exe — e no executável empacotado sem console — sys.stderr é
+    # None. Um StreamHandler apontado para None quebra na primeira emissão e
+    # derruba a aplicação inteira. Sem console, o arquivo já é o canal de log.
+    if sys.stderr is not None:
+        console = logging.StreamHandler()
+        console.setFormatter(logging.Formatter(_FORMATO))
+        raiz.addHandler(console)
 
     _configurado = True
     return arquivo

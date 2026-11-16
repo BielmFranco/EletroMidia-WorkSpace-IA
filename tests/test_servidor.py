@@ -52,3 +52,20 @@ def test_parar_e_seguro_duas_vezes(servidor) -> None:
     servidor.iniciar()
     servidor.parar()
     servidor.parar()
+
+
+def test_sobe_sem_console(config, token, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sob pythonw.exe, sys.stdout e sys.stderr são None.
+
+    O formatter colorido do uvicorn chama `sys.stdout.isatty()` ao montar a
+    configuração de log dele, o que derrubava a aplicação antes de o servidor
+    subir — com a janela já aberta e em branco, sem nada no log.
+    """
+    monkeypatch.setattr("sys.stdout", None)
+    monkeypatch.setattr("sys.stderr", None)
+
+    servidor = ServidorLocal(criar_app(config, token))
+    try:
+        assert servidor.iniciar() > 0
+    finally:
+        servidor.parar()
