@@ -17,6 +17,7 @@ from app.api.server import criar_app
 from app.core import config as config_mod
 from app.core import logging as log_mod
 from app.core.exceptions import AIDMError
+from app.database.migracao import preparar_banco
 from app.servidor import HOST, ServidorLocal
 
 log = logging.getLogger(__name__)
@@ -57,11 +58,18 @@ def main(argv: list[str] | None = None) -> int:
     token = seguranca.gerar_token()
 
     try:
-        app = criar_app(config, token)
+        # Migra o banco e semeia as colunas antes de a interface subir, para
+        # que nenhuma tela abra sobre um banco inexistente ou desatualizado.
+        fabrica_sessao = preparar_banco(config)
+        app = criar_app(config, token, fabrica_sessao)
         servidor = ServidorLocal(app)
         porta = servidor.iniciar()
     except AIDMError as erro:
         log.error("Falha ao iniciar: %s", erro)
+        print(f"Erro ao iniciar: {erro}", file=sys.stderr)
+        return 1
+    except Exception as erro:  # falha de banco não pode subir silenciosa
+        log.exception("Falha inesperada ao iniciar")
         print(f"Erro ao iniciar: {erro}", file=sys.stderr)
         return 1
 

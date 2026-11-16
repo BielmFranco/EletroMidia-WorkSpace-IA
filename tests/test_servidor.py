@@ -12,8 +12,8 @@ from app.core.exceptions import ConfiguracaoInvalida
 
 
 @pytest.fixture
-def servidor(config, token):
-    servidor = ServidorLocal(criar_app(config, token))
+def servidor(config, token, fabrica_sessao):
+    servidor = ServidorLocal(criar_app(config, token, fabrica_sessao))
     try:
         yield servidor
     finally:
@@ -54,7 +54,9 @@ def test_parar_e_seguro_duas_vezes(servidor) -> None:
     servidor.parar()
 
 
-def test_sobe_sem_console(config, token, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sobe_sem_console(
+    config, token, fabrica_sessao, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Sob pythonw.exe, sys.stdout e sys.stderr são None.
 
     O formatter colorido do uvicorn chama `sys.stdout.isatty()` ao montar a
@@ -64,7 +66,7 @@ def test_sobe_sem_console(config, token, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr("sys.stdout", None)
     monkeypatch.setattr("sys.stderr", None)
 
-    servidor = ServidorLocal(criar_app(config, token))
+    servidor = ServidorLocal(criar_app(config, token, fabrica_sessao))
     try:
         assert servidor.iniciar() > 0
     finally:

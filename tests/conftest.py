@@ -10,10 +10,13 @@ from pathlib import Path
 
 import pytest
 
+from sqlalchemy.orm import Session, sessionmaker
+
 from app.api import seguranca
 from app.api.server import criar_app
 from app.core import config as config_mod
 from app.core.config import Configuracao
+from app.database.migracao import preparar_banco
 
 
 @pytest.fixture
@@ -39,8 +42,21 @@ def token() -> str:
 
 
 @pytest.fixture
-def cliente(config: Configuracao, token: str):
+def fabrica_sessao(config: Configuracao) -> sessionmaker[Session]:
+    """Banco migrado e semeado num diretório temporário."""
+    return preparar_banco(config)
+
+
+@pytest.fixture
+def sessao(fabrica_sessao: sessionmaker[Session]):
+    """Uma sessão curta por teste."""
+    with fabrica_sessao() as sessao:
+        yield sessao
+
+
+@pytest.fixture
+def cliente(config: Configuracao, token: str, fabrica_sessao: sessionmaker[Session]):
     from fastapi.testclient import TestClient
 
-    with TestClient(criar_app(config, token)) as cliente:
+    with TestClient(criar_app(config, token, fabrica_sessao)) as cliente:
         yield cliente
