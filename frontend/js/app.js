@@ -70,6 +70,7 @@ async function carregarSaude() {
     document.getElementById("versao-app").textContent = `v${saude.versao}`;
     document.getElementById("cfg-pasta-dados").textContent = saude.pasta_dados;
     document.getElementById("cfg-versao").textContent = saude.versao;
+    document.getElementById("cfg-banco").textContent = `pronto · ${saude.colunas_kanban} colunas no quadro`;
     document.getElementById("cfg-ia").textContent = saude.ia_habilitada
       ? "Habilitado"
       : "Desligado";
