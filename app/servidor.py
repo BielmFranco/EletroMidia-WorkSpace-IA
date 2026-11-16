@@ -31,6 +31,13 @@ class ServidorLocal:
             port=0,
             log_level="warning",
             access_log=False,
+            # Sem log_config=None, o uvicorn instala os próprios handlers e o
+            # formatter colorido dele faz `sys.stdout.isatty()`. Sob
+            # pythonw.exe (e no executável empacotado) sys.stdout é None, o
+            # que derruba a aplicação antes de o servidor subir. O log já está
+            # configurado em app.core.logging; os loggers do uvicorn propagam
+            # para lá.
+            log_config=None,
         )
         self._servidor = uvicorn.Server(config)
         self._thread: threading.Thread | None = None
