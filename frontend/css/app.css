@@ -89,17 +89,39 @@ body {
 .topbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   height: var(--topbar);
-  padding: 0 32px;
-  border-bottom: 1px solid var(--border);
+  padding: 0 28px;
+  background: var(--brand);
   flex: none;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
 }
 
 .topbar h1 {
   margin: 0;
-  font-size: 19px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 650;
   letter-spacing: -0.01em;
+  color: var(--brand-contrast);
+}
+
+.topbar-dir {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.topbar .estado {
+  color: #fff;
+  background: rgba(0, 0, 0, 0.2);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-weight: 550;
+}
+
+.topbar .estado[data-estado="erro"] .estado-texto {
+  color: #fff;
 }
 
 .view {
@@ -152,6 +174,10 @@ body {
 }
 
 .nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
   appearance: none;
   border: 0;
   background: transparent;
@@ -162,6 +188,17 @@ body {
   border-radius: var(--raio-pequeno);
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
+}
+
+.nav-icone {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .nav-item:hover {
@@ -833,4 +870,76 @@ body {
    as outras. Esta regra, mais específica, garante que [hidden] sempre esconde. */
 .view[hidden] {
   display: none;
+}
+
+/* ---------- Restyle SaaS (visual) ---------- */
+
+/* Rótulo de grupo na navegação. */
+.nav-grupo {
+  margin: 2px 12px 8px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* Barra laranja à esquerda do item ativo. */
+.nav-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--brand);
+}
+
+/* Marca com respiro e divisória discreta. */
+.marca {
+  padding: 0 6px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Profundidade sutil — sem glassmorphism, sem gradiente. */
+.cartao,
+.tile,
+.coluna,
+.dash-bloco {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+.card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: border-color 0.12s ease, transform 0.08s ease, box-shadow 0.12s ease;
+}
+
+.card:hover {
+  border-color: var(--border-forte);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+}
+
+.dialogo {
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+/* Tiles do dashboard com um fio de cor da marca no topo. */
+.tile {
+  position: relative;
+  overflow: hidden;
+}
+
+.tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--brand);
+  opacity: 0.85;
+}
+
+/* Realce do número do tile na cor da marca. */
+.tile-num {
+  color: var(--brand-ink);
 }
