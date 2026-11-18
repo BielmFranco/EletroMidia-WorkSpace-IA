@@ -865,11 +865,13 @@ body {
   }
 }
 
-/* .kanban-view define display:flex, o que sobrepunha o atributo [hidden] (regra
-   de baixa especificidade do navegador) e deixava a aba Kanban aparecer sobre
-   as outras. Esta regra, mais específica, garante que [hidden] sempre esconde. */
-.view[hidden] {
-  display: none;
+/* Componentes que definem display (.dash, .kanban-view, .form-par...) venciam o
+   atributo [hidden] da folha do navegador e continuavam visíveis mesmo com
+   hidden ligado — por isso o estado vazio mostrava os cartões junto da mensagem.
+   Esta regra com !important garante que hidden sempre esconde, para qualquer
+   elemento. É o padrão recomendado para o atributo hidden. */
+[hidden] {
+  display: none !important;
 }
 
 /* ---------- Restyle SaaS (visual) ---------- */
