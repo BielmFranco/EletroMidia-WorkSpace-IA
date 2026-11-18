@@ -57,9 +57,58 @@
           </div>
         </section>
 
-        <section class="view" id="view-kanban" data-view="kanban" hidden>
+        <section class="view kanban-view" id="view-kanban" data-view="kanban" hidden>
+          <div class="kanban-barra">
+            <button class="botao botao-primario" id="btn-novo-card" type="button">
+              + Novo card
+            </button>
+          </div>
           <p class="imp-erro" id="kanban-erro" hidden></p>
           <div class="quadro" id="quadro" aria-label="Quadro Kanban"></div>
+
+          <dialog class="dialogo" id="dialogo-card">
+            <form class="form-card" id="form-card">
+              <h3>Novo card</h3>
+              <label>
+                Título
+                <input type="text" id="novo-title" maxlength="300" required />
+              </label>
+              <div class="form-par">
+                <label>
+                  Prioridade
+                  <select id="novo-priority">
+                    <option value="baixa">Baixa</option>
+                    <option value="media" selected>Média</option>
+                    <option value="alta">Alta</option>
+                    <option value="critica">Crítica</option>
+                  </select>
+                </label>
+                <label>
+                  Coluna
+                  <select id="novo-coluna"></select>
+                </label>
+              </div>
+              <div class="form-par">
+                <label>
+                  Responsável
+                  <input type="text" id="novo-assignee" maxlength="160" />
+                </label>
+                <label>
+                  Prazo
+                  <input type="date" id="novo-due" />
+                </label>
+              </div>
+              <label>
+                Categoria
+                <input type="text" id="novo-category" maxlength="120" />
+              </label>
+              <p class="form-erro" id="novo-erro" hidden></p>
+              <div class="form-acoes">
+                <button class="botao" type="button" id="novo-cancelar">Cancelar</button>
+                <button class="botao botao-primario" type="submit">Criar</button>
+              </div>
+            </form>
+          </dialog>
         </section>
 
         <section class="view" id="view-importacoes" data-view="importacoes" hidden>

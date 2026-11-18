@@ -321,6 +321,7 @@ const ROTULO_PRIO = {
 };
 
 let arrastando = null; // elemento do card em arrasto
+let colunasKanban = []; // colunas atuais, para o seletor do formulário
 
 /** Monta o elemento de um card. textContent em tudo: título é dado do usuário. */
 function montarCard(ticket) {
@@ -453,6 +454,7 @@ function renderQuadro(colunas) {
 async function carregarKanban() {
   try {
     const dados = await api("/kanban");
+    colunasKanban = dados.colunas;
     renderQuadro(dados.colunas);
     el("kanban-erro").hidden = true;
   } catch (erro) {
@@ -461,6 +463,61 @@ async function carregarKanban() {
   }
 }
 
+// ---------- Novo card (criação manual) ----------
+
+function abrirNovoCard() {
+  const seletor = el("novo-coluna");
+  seletor.textContent = "";
+  for (const coluna of colunasKanban) {
+    const opcao = document.createElement("option");
+    opcao.value = coluna.id;
+    opcao.textContent = coluna.name;
+    seletor.append(opcao);
+  }
+  el("form-card").reset();
+  el("novo-priority").value = "media";
+  el("novo-erro").hidden = true;
+  el("dialogo-card").showModal();
+  el("novo-title").focus();
+}
+
+async function salvarNovoCard(evento) {
+  evento.preventDefault();
+  const titulo = el("novo-title").value.trim();
+  if (!titulo) {
+    el("novo-title").focus();
+    return; // o required do input já sinaliza; não chama a API à toa
+  }
+
+  // Só manda os opcionais que foram preenchidos.
+  const corpo = { title: titulo, priority: el("novo-priority").value };
+  const coluna = el("novo-coluna").value;
+  if (coluna) corpo.status_id = Number(coluna);
+  const assignee = el("novo-assignee").value.trim();
+  if (assignee) corpo.assignee = assignee;
+  const due = el("novo-due").value;
+  if (due) corpo.due_date = due;
+  const categoria = el("novo-category").value.trim();
+  if (categoria) corpo.category = categoria;
+
+  try {
+    await api("/tickets", { method: "POST", body: JSON.stringify(corpo) });
+    el("dialogo-card").close();
+    carregarKanban(); // recarrega o quadro com o card novo
+  } catch (erro) {
+    const alvo = el("novo-erro");
+    alvo.textContent = `Não foi possível criar: ${erro.message}`;
+    alvo.hidden = false;
+  }
+}
+
+function ligarNovoCard() {
+  el("btn-novo-card")?.addEventListener("click", abrirNovoCard);
+  el("novo-cancelar")?.addEventListener("click", () => el("dialogo-card").close());
+  el("form-card")?.addEventListener("submit", salvarNovoCard);
+}
+
 ligarNavegacao();
 ligarImportacao();
+ligarNovoCard();
 carregarSaude();

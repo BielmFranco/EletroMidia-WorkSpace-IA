@@ -574,3 +574,97 @@ body {
   font-size: 12px;
   color: var(--text-3);
 }
+
+/* ---------- Novo card (barra + formulário) ---------- */
+
+.kanban-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.kanban-barra {
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+}
+
+.kanban-view .quadro {
+  flex: 1;
+  min-height: 0;
+}
+
+.dialogo {
+  border: 1px solid var(--border-forte);
+  border-radius: var(--raio);
+  background: var(--surface);
+  color: var(--text);
+  padding: 0;
+  width: min(460px, 92vw);
+}
+
+.dialogo::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.form-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+}
+
+.form-card h3 {
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.form-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.form-par {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.form-card input,
+.form-card select {
+  appearance: none;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-forte);
+  border-radius: var(--raio-pequeno);
+  padding: 9px 10px;
+  font: inherit;
+}
+
+.form-card input:focus-visible,
+.form-card select:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 1px;
+}
+
+/* O seletor de data do WebView2 é escuro por padrão só com este hint. */
+.form-card input[type="date"] {
+  color-scheme: dark;
+}
+
+.form-erro {
+  margin: 0;
+  color: var(--red);
+  font-size: 12px;
+}
+
+.form-acoes {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}

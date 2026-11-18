@@ -32,7 +32,7 @@ from app.database.models import Ticket
 from app.importacao import leitor
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao
-from app.schemas.ticket import TicketMover
+from app.schemas.ticket import TicketCriar, TicketMover
 from app.services import importacao_service, kanban_service, ticket_service
 
 log = logging.getLogger(__name__)
@@ -224,6 +224,18 @@ def criar_app(
                     for c in colunas
                 ]
             }
+
+    @api.post("/tickets", status_code=status.HTTP_201_CREATED)
+    async def criar(dados: TicketCriar) -> dict:
+        """Cria um ticket manual. Sem status, nasce na primeira coluna (Backlog)."""
+        with fabrica_sessao() as sessao:
+            try:
+                ticket = ticket_service.criar_ticket(sessao, dados)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            return _ticket_json(ticket)
 
     @api.post("/tickets/{ticket_id}/mover")
     async def mover(ticket_id: int, destino: TicketMover) -> dict:
