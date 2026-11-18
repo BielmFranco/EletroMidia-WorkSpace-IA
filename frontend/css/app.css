@@ -668,3 +668,169 @@ body {
   gap: 10px;
   margin-top: 4px;
 }
+
+/* ---------- Dashboard ---------- */
+
+.dash {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.dash-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--raio);
+}
+
+.tile-num {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-rotulo {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.dash-grade {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.dash-bloco {
+  max-width: none;
+}
+
+.dash-bloco h3 {
+  margin: 0 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.barras {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.barra-linha {
+  display: grid;
+  grid-template-columns: 120px 1fr 32px;
+  align-items: center;
+  gap: 10px;
+}
+
+.barra-rotulo {
+  font-size: 12px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.barra-trilho {
+  background: var(--surface-2);
+  border-radius: 999px;
+  height: 10px;
+  overflow: hidden;
+}
+
+.barra-fill {
+  height: 100%;
+  background: var(--brand);
+  border-radius: 999px;
+  min-width: 2px;
+  transition: width 0.3s ease;
+}
+
+.barra-fill.fill-prio-critica {
+  background: var(--p-critica);
+}
+.barra-fill.fill-prio-alta {
+  background: var(--p-alta);
+}
+.barra-fill.fill-prio-media {
+  background: var(--p-media);
+}
+.barra-fill.fill-prio-baixa {
+  background: var(--p-baixa);
+}
+
+.barra-num {
+  font-size: 12px;
+  color: var(--text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.barras-vazio {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.colunas-tempo {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 140px;
+  padding-top: 8px;
+}
+
+.tempo-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.tempo-barra {
+  width: 60%;
+  max-width: 28px;
+  min-height: 3px;
+  background: var(--brand);
+  border-radius: 4px 4px 0 0;
+  transition: height 0.3s ease;
+}
+
+.tempo-data {
+  font-size: 10px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .dash-tiles {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .dash-grade {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* .kanban-view define display:flex, o que sobrepunha o atributo [hidden] (regra
+   de baixa especificidade do navegador) e deixava a aba Kanban aparecer sobre
+   as outras. Esta regra, mais específica, garante que [hidden] sempre esconde. */
+.view[hidden] {
+  display: none;
+}

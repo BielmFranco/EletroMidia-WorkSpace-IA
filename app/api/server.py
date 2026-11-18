@@ -33,7 +33,12 @@ from app.importacao import leitor
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao
 from app.schemas.ticket import TicketCriar, TicketMover
-from app.services import importacao_service, kanban_service, ticket_service
+from app.services import (
+    dashboard_service,
+    importacao_service,
+    kanban_service,
+    ticket_service,
+)
 
 log = logging.getLogger(__name__)
 
@@ -253,6 +258,14 @@ def criar_app(
                     status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
                 ) from erro
             return _ticket_json(ticket)
+
+    # --- Dashboard ----------------------------------------------------------
+
+    @api.get("/dashboard")
+    async def dashboard() -> dict:
+        """Indicadores calculados do banco: total, prioridade, coluna, responsável, dia."""
+        with fabrica_sessao() as sessao:
+            return dashboard_service.resumo(sessao)
 
     app.include_router(api)
 
