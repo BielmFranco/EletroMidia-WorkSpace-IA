@@ -46,14 +46,37 @@
         </header>
 
         <section class="view" id="view-dashboard" data-view="dashboard">
-          <div class="vazio">
+          <p class="imp-erro" id="dash-erro" hidden></p>
+
+          <div class="vazio" id="dash-vazio" hidden>
             <h2>Nenhuma demanda ainda</h2>
             <p>
-              Os indicadores aparecem aqui depois que existir demanda no banco.
-              Eles serão calculados a partir dos registros reais — nenhum número
-              de exemplo é exibido.
+              Os indicadores aparecem aqui quando houver demanda no banco —
+              calculados dos registros reais, sem número de exemplo. Crie um
+              card no Kanban ou importe uma planilha.
             </p>
-            <p class="nota">Dashboard com dados reais chega na Fase 5.</p>
+          </div>
+
+          <div class="dash" id="dash" hidden>
+            <div class="dash-tiles" id="dash-tiles"></div>
+            <div class="dash-grade">
+              <div class="cartao dash-bloco">
+                <h3>Por prioridade</h3>
+                <div class="barras" id="dash-prioridade"></div>
+              </div>
+              <div class="cartao dash-bloco">
+                <h3>Por coluna</h3>
+                <div class="barras" id="dash-coluna"></div>
+              </div>
+              <div class="cartao dash-bloco">
+                <h3>Carga por responsável</h3>
+                <div class="barras" id="dash-responsavel"></div>
+              </div>
+              <div class="cartao dash-bloco">
+                <h3>Criados por dia</h3>
+                <div class="colunas-tempo" id="dash-dia"></div>
+              </div>
+            </div>
           </div>
         </section>
 

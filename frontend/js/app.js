@@ -53,8 +53,9 @@ function mostrarView(nome) {
     else botao.removeAttribute("aria-current");
   }
   document.getElementById("titulo-view").textContent = TITULOS[nome] ?? nome;
-  // O quadro é recarregado ao abrir a aba, para refletir importações recentes.
+  // Recarrega ao abrir a aba, para refletir dados recentes.
   if (nome === "kanban") carregarKanban();
+  if (nome === "dashboard") carregarDashboard();
 }
 
 function ligarNavegacao() {
@@ -517,7 +518,134 @@ function ligarNovoCard() {
   el("form-card")?.addEventListener("submit", salvarNovoCard);
 }
 
+// ---------- Dashboard ----------
+
+/** Uma barra horizontal por item. Largura relativa ao maior valor. */
+function barrasHorizontais(container, itens, classeFill) {
+  container.textContent = "";
+  if (!itens.length) {
+    const vazio = document.createElement("p");
+    vazio.className = "barras-vazio";
+    vazio.textContent = "Sem dados.";
+    container.append(vazio);
+    return;
+  }
+  const maior = Math.max(1, ...itens.map((i) => i.total));
+  for (const item of itens) {
+    const linha = document.createElement("div");
+    linha.className = "barra-linha";
+
+    const rotulo = document.createElement("span");
+    rotulo.className = "barra-rotulo";
+    rotulo.textContent = item.rotulo;
+
+    const trilho = document.createElement("div");
+    trilho.className = "barra-trilho";
+    const fill = document.createElement("div");
+    fill.className = "barra-fill" + (classeFill ? ` ${classeFill(item)}` : "");
+    fill.style.width = `${(item.total / maior) * 100}%`;
+    trilho.append(fill);
+
+    const num = document.createElement("span");
+    num.className = "barra-num";
+    num.textContent = item.total;
+
+    linha.append(rotulo, trilho, num);
+    container.append(linha);
+  }
+}
+
+/** Colunas verticais para a série temporal (criados por dia). */
+function colunasTempo(container, itens) {
+  container.textContent = "";
+  if (!itens.length) {
+    const vazio = document.createElement("p");
+    vazio.className = "barras-vazio";
+    vazio.textContent = "Sem dados.";
+    container.append(vazio);
+    return;
+  }
+  const maior = Math.max(1, ...itens.map((i) => i.total));
+  for (const item of itens) {
+    const col = document.createElement("div");
+    col.className = "tempo-col";
+    const barra = document.createElement("div");
+    barra.className = "tempo-barra";
+    barra.style.height = `${(item.total / maior) * 100}%`;
+    barra.title = `${item.dia}: ${item.total}`;
+    const data = document.createElement("span");
+    data.className = "tempo-data";
+    data.textContent = `${item.dia.slice(8, 10)}/${item.dia.slice(5, 7)}`;
+    col.append(barra, data);
+    container.append(col);
+  }
+}
+
+function montarTile(rotulo, valor) {
+  const tile = document.createElement("div");
+  tile.className = "tile";
+  const n = document.createElement("span");
+  n.className = "tile-num";
+  n.textContent = valor;
+  const r = document.createElement("span");
+  r.className = "tile-rotulo";
+  r.textContent = rotulo;
+  tile.append(n, r);
+  return tile;
+}
+
+function montarDashboard(dados) {
+  const acha = (lista, chave, valor) =>
+    (lista.find((x) => x[chave] === valor)?.total) ?? 0;
+
+  const tiles = el("dash-tiles");
+  tiles.textContent = "";
+  tiles.append(
+    montarTile("Total de demandas", dados.total),
+    montarTile("Em andamento", acha(dados.por_coluna, "coluna", "Em andamento")),
+    montarTile("Concluído", acha(dados.por_coluna, "coluna", "Concluído")),
+    montarTile("Críticas", acha(dados.por_prioridade, "prioridade", "critica")),
+  );
+
+  barrasHorizontais(
+    el("dash-prioridade"),
+    dados.por_prioridade.map((p) => ({
+      rotulo: ROTULO_PRIO[p.prioridade] ?? p.prioridade,
+      total: p.total,
+      prioridade: p.prioridade,
+    })),
+    (item) => `fill-prio-${item.prioridade}`,
+  );
+
+  barrasHorizontais(
+    el("dash-coluna"),
+    dados.por_coluna.map((c) => ({ rotulo: c.coluna, total: c.total })),
+  );
+
+  barrasHorizontais(
+    el("dash-responsavel"),
+    dados.por_responsavel.map((r) => ({ rotulo: r.responsavel, total: r.total })),
+  );
+
+  colunasTempo(el("dash-dia"), dados.por_dia);
+}
+
+async function carregarDashboard() {
+  try {
+    const dados = await api("/dashboard");
+    const vazio = dados.total === 0;
+    el("dash-vazio").hidden = !vazio;
+    el("dash").hidden = vazio;
+    if (!vazio) montarDashboard(dados);
+    el("dash-erro").hidden = true;
+  } catch (erro) {
+    el("dash-erro").textContent = `Falha ao carregar os indicadores: ${erro.message}`;
+    el("dash-erro").hidden = false;
+  }
+}
+
 ligarNavegacao();
 ligarImportacao();
 ligarNovoCard();
 carregarSaude();
+carregarDashboard(); // Dashboard é a aba inicial.
