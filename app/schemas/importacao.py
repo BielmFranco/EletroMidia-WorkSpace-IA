@@ -25,6 +25,9 @@ class MapeamentoColunas(BaseModel):
     assignee: str | None = None
     category: str | None = None
     external_id: str | None = None
+    # Deriva a prioridade do texto da coluna `priority` por um mapa de valores
+    # (ex.: {"vencido": "critica"}). Vem de um preset; vazio = parse direto.
+    priority_map: dict[str, str] | None = None
 
     @field_validator("title")
     @classmethod

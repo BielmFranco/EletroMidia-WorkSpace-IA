@@ -39,6 +39,9 @@ class Preset:
     campos: dict[str, str]
     # Chaves normalizadas que precisam existir para reconhecer o formato.
     detectar: tuple[str, ...]
+    # Deriva a prioridade do texto da coluna de prioridade (valor normalizado
+    # -> prioridade). Só vale se o campo "priority" for mapeado.
+    priority_map: dict[str, str] | None = None
 
 
 # Relatório "Status Obras" da Eletromidia. O usuário quer só estes quatro
@@ -51,8 +54,16 @@ STATUS_OBRAS = Preset(
         "external_id": "nobra",
         "category": "estado",
         "assignee": "manutencaodoselevadores",
+        "priority": "prazoemdias",
     },
     detectar=("nobra", "ponto", "estado", "manutencaodoselevadores"),
+    # "Prazo em Dias" é situação, não data: vira a urgência do card.
+    priority_map={
+        "vencido": "critica",
+        "faltammenosde15dias": "alta",
+        "faltammenosde30dias": "media",
+        "faltammaisde30dias": "baixa",
+    },
 )
 
 PRESETS: tuple[Preset, ...] = (STATUS_OBRAS,)
@@ -74,5 +85,8 @@ def detectar(cabecalhos: list[str]) -> tuple[str, MapeamentoColunas] | None:
                 for campo, chave in preset.campos.items()
                 if chave in chave_para_real
             }
+            # Só deriva a prioridade se a coluna de origem dela existir.
+            if preset.priority_map and "priority" in argumentos:
+                argumentos["priority_map"] = dict(preset.priority_map)
             return preset.nome, MapeamentoColunas(**argumentos)
     return None

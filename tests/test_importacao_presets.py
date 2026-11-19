@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import base64
 
+import pytest
+
 from app.api import seguranca
-from app.importacao import presets
+from app.database.models import Prioridade
+from app.importacao import normalizacao, presets
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.importacao import MapeamentoColunas
 from app.services import importacao_service, ticket_service
@@ -100,6 +103,51 @@ def test_analise_devolve_preset(cliente, token) -> None:
     assert preset is not None
     assert preset["nome"] == "Status Obras (Eletromidia)"
     assert preset["mapa"]["title"] == "Ponto"
+
+
+@pytest.mark.parametrize(
+    "texto, esperado",
+    [
+        ("Vencido", Prioridade.CRITICA),
+        ("Faltam menos de 15 dias", Prioridade.ALTA),
+        ("Faltam menos de 30 dias", Prioridade.MEDIA),
+        ("Faltam mais de 30 dias", Prioridade.BAIXA),
+        ("qualquer coisa", None),  # fora do mapa -> None (usa padrão)
+    ],
+)
+def test_prioridade_derivada(texto, esperado) -> None:
+    assert normalizacao.prioridade_derivada(texto, presets.STATUS_OBRAS.priority_map) is esperado
+
+
+def test_preset_traz_priority_map() -> None:
+    _, mapa = presets.detectar(CAB_STATUS_OBRAS)
+
+    assert mapa.priority == "Prazo em Dias"
+    assert mapa.priority_map["vencido"] == "critica"
+
+
+def test_importa_deriva_prioridade_do_prazo(sessao) -> None:
+    _, mapa = presets.detectar(CAB_STATUS_OBRAS)
+    tabela = TabelaPlanilha(
+        cabecalhos=CAB_STATUS_OBRAS,
+        linhas=[
+            ["1", "10", "Torre A", "R", "DF", "ATLAS", "Stand-by", "Vencido"],
+            ["2", "11", "Torre B", "R", "GO", "THYSSEN", "Stand-by", "Faltam menos de 15 dias"],
+            ["3", "12", "Torre C", "R", "SP", "ONE", "Stand-by", "Faltam mais de 30 dias"],
+            ["4", "13", "Torre D", "R", "RJ", "OTIS", "Stand-by", "sei la"],
+        ],
+    )
+
+    importacao_service.executar(
+        sessao, nome_arquivo="s.xlsx", tabela=tabela, mapa=mapa
+    )
+
+    por_titulo = {t.title: t for t in ticket_service.listar_tickets(sessao)}
+    assert por_titulo["Torre A"].priority is Prioridade.CRITICA
+    assert por_titulo["Torre B"].priority is Prioridade.ALTA
+    assert por_titulo["Torre C"].priority is Prioridade.BAIXA
+    # Valor fora do mapa cai no padrão, sem derrubar o card.
+    assert por_titulo["Torre D"].priority is Prioridade.MEDIA
 
 
 def test_analise_sem_preset_devolve_none(cliente, token) -> None:

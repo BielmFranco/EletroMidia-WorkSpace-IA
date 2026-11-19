@@ -50,6 +50,24 @@ def prioridade(texto: str) -> Prioridade:
     return valor
 
 
+def _normalizar_valor(texto: str) -> str:
+    """Chave de comparação: sem acento, só alfanumérico, minúsculo."""
+    nfkd = unicodedata.normalize("NFKD", texto)
+    sem_acento = "".join(c for c in nfkd if not unicodedata.combining(c))
+    return "".join(c for c in sem_acento.lower() if c.isalnum())
+
+
+def prioridade_derivada(texto: str, mapa: dict[str, str]) -> Prioridade | None:
+    """Deriva prioridade de um texto livre por um mapa de valores.
+
+    Ex.: {"vencido": "critica", "faltammenosde15dias": "alta"}. A chave do mapa
+    e o texto são comparados normalizados. Valor fora do mapa devolve None — o
+    chamador usa a prioridade padrão, sem derrubar a linha por causa disso.
+    """
+    valor = mapa.get(_normalizar_valor(texto))
+    return Prioridade(valor) if valor else None
+
+
 def data(texto: str) -> date:
     """Texto para data. Tenta formato brasileiro e ISO; senão, recusa."""
     bruto = texto.strip()
