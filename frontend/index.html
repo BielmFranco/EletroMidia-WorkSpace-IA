@@ -118,6 +118,21 @@
 
         <section class="view kanban-view" id="view-kanban" data-view="kanban" hidden>
           <div class="kanban-barra">
+            <div class="kanban-filtros">
+              <input
+                type="search"
+                id="kanban-busca"
+                class="kanban-busca"
+                placeholder="Buscar por título, responsável, Nº, Estado…"
+              />
+              <select id="kanban-prioridade" class="kanban-prioridade">
+                <option value="">Todas as prioridades</option>
+                <option value="critica">Crítica</option>
+                <option value="alta">Alta</option>
+                <option value="media">Média</option>
+                <option value="baixa">Baixa</option>
+              </select>
+            </div>
             <button class="botao botao-primario" id="btn-novo-card" type="button">
               + Novo card
             </button>

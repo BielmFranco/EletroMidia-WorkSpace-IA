@@ -502,9 +502,20 @@ function renderQuadro(colunas) {
   for (const coluna of colunas) quadro.append(montarColuna(coluna));
 }
 
+/** Monta a query string do filtro (busca + prioridade) a partir dos campos. */
+function paramsFiltro() {
+  const p = new URLSearchParams();
+  const busca = el("kanban-busca")?.value.trim();
+  const prioridade = el("kanban-prioridade")?.value;
+  if (busca) p.set("busca", busca);
+  if (prioridade) p.set("prioridade", prioridade);
+  const q = p.toString();
+  return q ? `?${q}` : "";
+}
+
 async function carregarKanban() {
   try {
-    const dados = await api("/kanban");
+    const dados = await api(`/kanban${paramsFiltro()}`);
     colunasKanban = dados.colunas;
     renderQuadro(dados.colunas);
     el("kanban-erro").hidden = true;
@@ -512,6 +523,16 @@ async function carregarKanban() {
     el("kanban-erro").textContent = `Falha ao carregar o quadro: ${erro.message}`;
     el("kanban-erro").hidden = false;
   }
+}
+
+let timerBusca = null;
+function ligarFiltros() {
+  // Busca com um respiro (debounce): não recarrega a cada tecla.
+  el("kanban-busca")?.addEventListener("input", () => {
+    clearTimeout(timerBusca);
+    timerBusca = setTimeout(carregarKanban, 250);
+  });
+  el("kanban-prioridade")?.addEventListener("change", carregarKanban);
 }
 
 // ---------- Novo card (criação manual) ----------
@@ -766,5 +787,6 @@ async function carregarDashboard() {
 ligarNavegacao();
 ligarImportacao();
 ligarNovoCard();
+ligarFiltros();
 carregarSaude();
 carregarDashboard(); // Dashboard é a aba inicial.

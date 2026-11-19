@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.api import seguranca
+from app.database.models import Prioridade
 from app.schemas.ticket import TicketCriar
 from app.services import kanban_service, ticket_service
 
@@ -47,6 +48,57 @@ def test_kanban_nao_mostra_excluido(cliente, token, sessao) -> None:
 
     titulos = [t["title"] for c in resposta.json()["colunas"] for t in c["tickets"]]
     assert "Some" not in titulos
+
+
+def _titulos(resposta_json) -> set[str]:
+    return {t["title"] for c in resposta_json["colunas"] for t in c["tickets"]}
+
+
+def test_busca_por_titulo(cliente, token, sessao) -> None:
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Trocar lâmpada"))
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Revisar contrato"))
+
+    resp = cliente.get(
+        "/api/kanban", params={"busca": "lâmpada"}, headers=_auth(token)
+    ).json()
+
+    assert _titulos(resp) == {"Trocar lâmpada"}
+
+
+def test_busca_por_responsavel_e_id_externo(cliente, token, sessao) -> None:
+    ticket_service.criar_ticket(
+        sessao, TicketCriar(title="A", assignee="Ana", external_id="14178")
+    )
+    ticket_service.criar_ticket(sessao, TicketCriar(title="B", assignee="Bruno"))
+
+    assert _titulos(
+        cliente.get("/api/kanban", params={"busca": "ana"}, headers=_auth(token)).json()
+    ) == {"A"}
+    assert _titulos(
+        cliente.get("/api/kanban", params={"busca": "14178"}, headers=_auth(token)).json()
+    ) == {"A"}
+
+
+def test_filtro_por_prioridade(cliente, token, sessao) -> None:
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Urgente", priority=Prioridade.CRITICA))
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Comum", priority=Prioridade.BAIXA))
+
+    resp = cliente.get(
+        "/api/kanban", params={"prioridade": "critica"}, headers=_auth(token)
+    ).json()
+
+    assert _titulos(resp) == {"Urgente"}
+
+
+def test_prioridade_invalida_e_ignorada(cliente, token, sessao) -> None:
+    ticket_service.criar_ticket(sessao, TicketCriar(title="X"))
+
+    resp = cliente.get(
+        "/api/kanban", params={"prioridade": "banana"}, headers=_auth(token)
+    )
+
+    assert resp.status_code == 200
+    assert _titulos(resp.json()) == {"X"}  # filtro inválido ignorado
 
 
 def test_mover_troca_coluna(cliente, token, sessao) -> None:
