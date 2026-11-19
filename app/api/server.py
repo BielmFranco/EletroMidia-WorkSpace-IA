@@ -16,7 +16,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import __version__
@@ -29,7 +29,7 @@ from app.core.exceptions import (
     RecursoNaoEncontrado,
 )
 from app.database import models
-from app.database.models import Ticket
+from app.database.models import Prioridade, Ticket
 from app.importacao import leitor, presets
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao
@@ -230,27 +230,52 @@ def criar_app(
     # importação) trava o navegador e deixa cada recarga cara.
     LIMITE_CARDS = 200
 
+    def _filtros_busca(busca: str | None, prioridade: str | None) -> list:
+        """Condições de filtro comuns a todas as colunas (texto e prioridade)."""
+        extras = []
+        if busca and busca.strip():
+            termo = f"%{busca.strip()}%"
+            extras.append(
+                or_(
+                    Ticket.title.ilike(termo),
+                    Ticket.description.ilike(termo),
+                    Ticket.assignee.ilike(termo),
+                    Ticket.category.ilike(termo),
+                    Ticket.external_id.ilike(termo),
+                )
+            )
+        if prioridade:
+            try:
+                extras.append(Ticket.priority == Prioridade(prioridade))
+            except ValueError:
+                pass  # valor inválido: ignora o filtro de prioridade
+        return extras
+
     @api.get("/kanban")
-    async def kanban() -> dict:
-        """Colunas na ordem, cada uma com a contagem real e os primeiros cards."""
+    async def kanban(
+        busca: str | None = None, prioridade: str | None = None
+    ) -> dict:
+        """Colunas com a contagem real e os primeiros cards, aplicando o filtro.
+
+        `busca` casa com título, descrição, responsável, categoria e id externo;
+        `prioridade` restringe à prioridade dada. O filtro roda no banco, então
+        acha cards mesmo além dos que a coluna mostra.
+        """
+        extras = _filtros_busca(busca, prioridade)
         with fabrica_sessao() as sessao:
             colunas = kanban_service.listar_colunas(sessao)
             resultado = []
             for coluna in colunas:
-                base = (
-                    select(models.Ticket)
-                    .where(
-                        models.Ticket.status_id == coluna.id,
-                        models.Ticket.excluido_em.is_(None),
-                    )
+                base = select(Ticket).where(
+                    Ticket.status_id == coluna.id,
+                    Ticket.excluido_em.is_(None),
+                    *extras,
                 )
                 total = sessao.scalar(
                     select(func.count()).select_from(base.subquery())
                 )
                 tickets = sessao.scalars(
-                    base.order_by(models.Ticket.position, models.Ticket.id).limit(
-                        LIMITE_CARDS
-                    )
+                    base.order_by(Ticket.position, Ticket.id).limit(LIMITE_CARDS)
                 ).all()
                 resultado.append(
                     {

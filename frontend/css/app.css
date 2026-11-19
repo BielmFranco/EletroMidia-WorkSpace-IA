@@ -1007,3 +1007,46 @@ body {
   font-size: 11px;
   color: var(--text-3);
 }
+
+/* ---------- Filtro do Kanban ---------- */
+
+/* A barra agora tem filtros à esquerda e o botão à direita. */
+.kanban-barra {
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.kanban-filtros {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.kanban-busca,
+.kanban-prioridade {
+  appearance: none;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-forte);
+  border-radius: var(--raio-pequeno);
+  padding: 9px 12px;
+  font: inherit;
+}
+
+.kanban-busca {
+  flex: 1;
+  max-width: 420px;
+}
+
+.kanban-busca::placeholder {
+  color: var(--text-3);
+}
+
+.kanban-busca:focus-visible,
+.kanban-prioridade:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 1px;
+}
