@@ -945,3 +945,29 @@ body {
 .tile-num {
   color: var(--brand-ink);
 }
+
+/* ---------- Preset de importação + campos extras no card ---------- */
+
+.imp-preset {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: var(--raio-pequeno);
+  background: var(--brand-soft);
+  border: 1px solid var(--brand);
+  color: var(--brand-ink);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.card-cat {
+  background: var(--surface);
+  border: 1px solid var(--border-forte);
+  border-radius: 999px;
+  padding: 2px 8px;
+  color: var(--text-2);
+}
+
+.card-ref {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
