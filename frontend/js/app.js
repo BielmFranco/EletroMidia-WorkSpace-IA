@@ -423,33 +423,25 @@ function cardDeReferencia(corpo, y) {
   });
 }
 
-function atualizarContagens() {
-  for (const coluna of document.querySelectorAll(".coluna")) {
-    const n = coluna.querySelectorAll(".card").length;
-    coluna.querySelector(".coluna-contagem").textContent = n;
-    coluna.querySelector(".coluna-vazia").hidden = n > 0;
-  }
-}
-
-/** Grava o arrasto: lê coluna e índice do DOM e chama a API. Reverte se falhar. */
+/** Grava o arrasto: lê coluna e índice do DOM e chama a API; recarrega o quadro. */
 async function soltarEm(corpo) {
   if (!arrastando) return;
   const colunaId = Number(corpo.dataset.colunaId);
   const indice = [...corpo.querySelectorAll(".card")].indexOf(arrastando);
   const id = arrastando.dataset.id;
 
-  atualizarContagens();
   try {
     await api(`/tickets/${id}/mover`, {
       method: "POST",
       body: JSON.stringify({ coluna_id: colunaId, posicao: indice }),
     });
+    el("kanban-erro").hidden = true;
   } catch (erro) {
-    // Falhou: recarrega a verdade do servidor e avisa.
     el("kanban-erro").textContent = `Não foi possível mover o card: ${erro.message}`;
     el("kanban-erro").hidden = false;
-    carregarKanban();
   }
+  // Reconcilia contagem e ordem com o servidor. Barato com a paginação.
+  carregarKanban();
 }
 
 function montarColuna(coluna) {
@@ -463,19 +455,30 @@ function montarColuna(coluna) {
   nome.textContent = coluna.name;
   const contagem = document.createElement("span");
   contagem.className = "coluna-contagem";
-  contagem.textContent = coluna.tickets.length;
+  contagem.textContent = coluna.total; // contagem real, não só os renderizados
   cabecalho.append(nome, contagem);
 
   const corpo = document.createElement("div");
   corpo.className = "coluna-corpo";
   corpo.dataset.colunaId = coluna.id;
-  for (const ticket of coluna.tickets) corpo.append(montarCard(ticket));
+  // Um fragmento só evita reflow a cada card.
+  const fragmento = document.createDocumentFragment();
+  for (const ticket of coluna.tickets) fragmento.append(montarCard(ticket));
+  corpo.append(fragmento);
 
   const vazia = document.createElement("p");
   vazia.className = "coluna-vazia";
   vazia.textContent = "Vazia";
-  vazia.hidden = coluna.tickets.length > 0;
+  vazia.hidden = coluna.total > 0;
   corpo.append(vazia);
+
+  // Quando há mais cards do que o quadro mostra, avisa quantos ficaram de fora.
+  if (coluna.total > coluna.tickets.length) {
+    const mais = document.createElement("p");
+    mais.className = "coluna-mais";
+    mais.textContent = `+ ${coluna.total - coluna.tickets.length} não mostrados`;
+    corpo.append(mais);
+  }
 
   corpo.addEventListener("dragover", (evento) => {
     evento.preventDefault(); // permite o drop

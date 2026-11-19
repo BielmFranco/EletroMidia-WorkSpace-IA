@@ -225,23 +225,42 @@ def criar_app(
             "status_id": ticket.status_id,
         }
 
+    # Teto de cards renderizados por coluna. O quadro devolve a contagem real e
+    # só os primeiros N; sem isto, uma coluna com milhares de cards (uma grande
+    # importação) trava o navegador e deixa cada recarga cara.
+    LIMITE_CARDS = 200
+
     @api.get("/kanban")
     async def kanban() -> dict:
-        """Colunas na ordem do quadro, cada uma com seus tickets vivos ordenados."""
+        """Colunas na ordem, cada uma com a contagem real e os primeiros cards."""
         with fabrica_sessao() as sessao:
             colunas = kanban_service.listar_colunas(sessao)
-            tickets = ticket_service.listar_tickets(sessao)
-            por_coluna: dict[int, list[dict]] = {c.id: [] for c in colunas}
-            for ticket in tickets:
-                por_coluna.setdefault(ticket.status_id, []).append(
-                    _ticket_json(ticket)
+            resultado = []
+            for coluna in colunas:
+                base = (
+                    select(models.Ticket)
+                    .where(
+                        models.Ticket.status_id == coluna.id,
+                        models.Ticket.excluido_em.is_(None),
+                    )
                 )
-            return {
-                "colunas": [
-                    {"id": c.id, "name": c.name, "tickets": por_coluna[c.id]}
-                    for c in colunas
-                ]
-            }
+                total = sessao.scalar(
+                    select(func.count()).select_from(base.subquery())
+                )
+                tickets = sessao.scalars(
+                    base.order_by(models.Ticket.position, models.Ticket.id).limit(
+                        LIMITE_CARDS
+                    )
+                ).all()
+                resultado.append(
+                    {
+                        "id": coluna.id,
+                        "name": coluna.name,
+                        "total": int(total or 0),
+                        "tickets": [_ticket_json(t) for t in tickets],
+                    }
+                )
+            return {"colunas": resultado}
 
     @api.post("/tickets", status_code=status.HTTP_201_CREATED)
     async def criar(dados: TicketCriar) -> dict:
