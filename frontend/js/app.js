@@ -106,6 +106,7 @@ const CAMPOS_IMPORTACAO = [
 ];
 
 const arquivo = { nome: null, conteudo_b64: null, cabecalhos: [] };
+let presetMapa = null; // mapa do preset reconhecido (traz o priority_map)
 
 const el = (id) => document.getElementById(id);
 
@@ -190,6 +191,11 @@ function lerMapa() {
   for (const select of el("imp-campos").querySelectorAll("select")) {
     if (select.value) mapa[select.dataset.campo] = select.value;
   }
+  // Se o preset derivou prioridade e a coluna dela não foi trocada, leva junto
+  // o mapa de valores (ex.: "Vencido" -> crítica).
+  if (presetMapa?.priority_map && mapa.priority === presetMapa.priority) {
+    mapa.priority_map = presetMapa.priority_map;
+  }
   return mapa;
 }
 
@@ -223,6 +229,7 @@ async function analisar() {
 /** Reconheceu o formato: preenche o mapeamento sozinho e avisa o usuário. */
 function aplicarPreset(preset) {
   const aviso = el("imp-preset");
+  presetMapa = preset ? preset.mapa : null;
   if (!preset) {
     aviso.hidden = true;
     return;

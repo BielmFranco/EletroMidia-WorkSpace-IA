@@ -113,7 +113,16 @@ def _campos_da_linha(
 
     bruto_prioridade = valor(mapa.priority) if mapa.priority else None
     if bruto_prioridade is not None:
-        campos["priority"] = normalizacao.prioridade(bruto_prioridade)
+        if mapa.priority_map:
+            # Preset com mapa de valores (ex.: "Vencido" -> crítica). Valor fora
+            # do mapa deixa a prioridade padrão, sem derrubar a linha.
+            derivada = normalizacao.prioridade_derivada(
+                bruto_prioridade, mapa.priority_map
+            )
+            if derivada is not None:
+                campos["priority"] = derivada
+        else:
+            campos["priority"] = normalizacao.prioridade(bruto_prioridade)
 
     bruto_data = valor(mapa.due_date) if mapa.due_date else None
     if bruto_data is not None:
