@@ -214,9 +214,24 @@ async function analisar() {
     });
     arquivo.cabecalhos = dados.cabecalhos;
     montarMapeamento();
+    aplicarPreset(dados.preset);
   } catch (erro) {
     mostrarErroImp(`Não foi possível ler o arquivo: ${erro.message}`);
   }
+}
+
+/** Reconheceu o formato: preenche o mapeamento sozinho e avisa o usuário. */
+function aplicarPreset(preset) {
+  const aviso = el("imp-preset");
+  if (!preset) {
+    aviso.hidden = true;
+    return;
+  }
+  for (const select of el("imp-campos").querySelectorAll("select")) {
+    select.value = preset.mapa[select.dataset.campo] ?? "";
+  }
+  aviso.textContent = `Formato reconhecido: ${preset.nome}. Mapeamento preenchido automaticamente — é só ver a prévia e importar.`;
+  aviso.hidden = false;
 }
 
 function montarResumo(previa) {
@@ -353,6 +368,18 @@ function montarCard(ticket) {
     prazo.className = "card-prazo";
     prazo.textContent = ticket.due_date.split("-").reverse().join("/");
     meta.append(prazo);
+  }
+  if (ticket.category) {
+    const cat = document.createElement("span");
+    cat.className = "card-cat";
+    cat.textContent = ticket.category;
+    meta.append(cat);
+  }
+  if (ticket.external_id) {
+    const ref = document.createElement("span");
+    ref.className = "card-ref";
+    ref.textContent = `Nº ${ticket.external_id}`;
+    meta.append(ref);
   }
   card.append(meta);
 

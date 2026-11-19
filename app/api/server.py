@@ -29,7 +29,7 @@ from app.core.exceptions import (
 )
 from app.database import models
 from app.database.models import Ticket
-from app.importacao import leitor
+from app.importacao import leitor, presets
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao
 from app.schemas.ticket import TicketCriar, TicketMover
@@ -143,12 +143,23 @@ def criar_app(
 
     @api.post("/importacoes/analise")
     async def analisar(arquivo: ArquivoRecebido) -> dict:
-        """Lê só os cabeçalhos e uma amostra, para montar o mapeamento na tela."""
+        """Lê os cabeçalhos e, se reconhecer o formato, já devolve o mapeamento.
+
+        Quando um preset bate, o frontend preenche o mapeamento sozinho e o
+        usuário não precisa ligar coluna por coluna.
+        """
         tabela = _ler_arquivo(arquivo)
+        reconhecido = presets.detectar(tabela.cabecalhos)
+        preset = (
+            {"nome": reconhecido[0], "mapa": reconhecido[1].model_dump()}
+            if reconhecido
+            else None
+        )
         return {
             "cabecalhos": tabela.cabecalhos,
             "total_linhas": tabela.total_linhas,
             "amostra": tabela.linhas[:AMOSTRA],
+            "preset": preset,
         }
 
     @api.post("/importacoes/previa")
@@ -208,6 +219,7 @@ def criar_app(
             "due_date": ticket.due_date.isoformat() if ticket.due_date else None,
             "assignee": ticket.assignee,
             "category": ticket.category,
+            "external_id": ticket.external_id,
             "position": ticket.position,
             "status_id": ticket.status_id,
         }
