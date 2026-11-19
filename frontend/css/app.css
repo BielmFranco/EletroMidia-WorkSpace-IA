@@ -971,3 +971,31 @@ body {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- Editar / excluir card ---------- */
+
+.form-espaco {
+  flex: 1;
+}
+
+.botao-perigo {
+  border-color: var(--red);
+  color: var(--red);
+  background: transparent;
+}
+
+.botao-perigo:hover {
+  background: rgba(255, 77, 77, 0.12);
+}
+
+/* Segundo estado: confirmação, já preenchido de vermelho. */
+.botao-perigo.confirmando {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+/* O card inteiro é clicável para editar. */
+.card {
+  user-select: none;
+}

@@ -79,3 +79,83 @@ def test_criar_campo_desconhecido_recusado(cliente, token) -> None:
     )
 
     assert resposta.status_code == 422
+
+
+# --- Editar -----------------------------------------------------------------
+
+
+def test_editar_muda_campos(cliente, token, sessao) -> None:
+    from app.schemas.ticket import TicketCriar
+    from app.services import ticket_service
+
+    ticket = ticket_service.criar_ticket(sessao, TicketCriar(title="Original"))
+
+    resposta = cliente.patch(
+        f"/api/tickets/{ticket.id}",
+        json={"title": "Editado", "priority": "alta", "assignee": "Ana"},
+        headers=_auth(token),
+    )
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["title"] == "Editado"
+    assert corpo["priority"] == "alta"
+    assert corpo["assignee"] == "Ana"
+
+
+def test_editar_titulo_vazio_recusado(cliente, token, sessao) -> None:
+    from app.schemas.ticket import TicketCriar
+    from app.services import ticket_service
+
+    ticket = ticket_service.criar_ticket(sessao, TicketCriar(title="X"))
+
+    resposta = cliente.patch(
+        f"/api/tickets/{ticket.id}", json={"title": "   "}, headers=_auth(token)
+    )
+
+    assert resposta.status_code == 422
+
+
+def test_editar_inexistente_404(cliente, token) -> None:
+    resposta = cliente.patch(
+        "/api/tickets/9999", json={"title": "X"}, headers=_auth(token)
+    )
+
+    assert resposta.status_code == 404
+
+
+# --- Excluir ----------------------------------------------------------------
+
+
+def test_excluir_soft_e_some_do_quadro(cliente, token, sessao) -> None:
+    from app.schemas.ticket import TicketCriar
+    from app.services import ticket_service
+
+    ticket = ticket_service.criar_ticket(sessao, TicketCriar(title="Excluir"))
+
+    resposta = cliente.delete(f"/api/tickets/{ticket.id}", headers=_auth(token))
+
+    assert resposta.status_code == 200
+    assert resposta.json()["excluido"] is True
+
+    quadro = cliente.get("/api/kanban", headers=_auth(token)).json()
+    titulos = [t["title"] for c in quadro["colunas"] for t in c["tickets"]]
+    assert "Excluir" not in titulos
+
+
+def test_excluir_inexistente_404(cliente, token) -> None:
+    resposta = cliente.delete("/api/tickets/9999", headers=_auth(token))
+
+    assert resposta.status_code == 404
+
+
+def test_excluir_duas_vezes_409(cliente, token, sessao) -> None:
+    from app.schemas.ticket import TicketCriar
+    from app.services import ticket_service
+
+    ticket = ticket_service.criar_ticket(sessao, TicketCriar(title="Dup"))
+    cliente.delete(f"/api/tickets/{ticket.id}", headers=_auth(token))
+
+    resposta = cliente.delete(f"/api/tickets/{ticket.id}", headers=_auth(token))
+
+    assert resposta.status_code == 409
