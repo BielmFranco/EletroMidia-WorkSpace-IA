@@ -999,3 +999,11 @@ body {
 .card {
   user-select: none;
 }
+
+/* Rodapé quando a coluna tem mais cards do que o quadro mostra. */
+.coluna-mais {
+  margin: 4px 0 2px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-3);
+}

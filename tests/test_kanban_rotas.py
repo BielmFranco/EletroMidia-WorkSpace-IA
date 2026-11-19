@@ -28,6 +28,17 @@ def test_kanban_lista_colunas_e_tickets(cliente, token, sessao) -> None:
     assert [t["title"] for t in backlog["tickets"]] == ["Primeira"]
 
 
+def test_kanban_traz_total_real(cliente, token, sessao) -> None:
+    ticket_service.criar_ticket(sessao, TicketCriar(title="a"))
+    ticket_service.criar_ticket(sessao, TicketCriar(title="b"))
+
+    resp = cliente.get("/api/kanban", headers=_auth(token)).json()
+    backlog = next(c for c in resp["colunas"] if c["name"] == "Backlog")
+
+    assert backlog["total"] == 2
+    assert len(backlog["tickets"]) == 2  # abaixo do teto, mostra todos
+
+
 def test_kanban_nao_mostra_excluido(cliente, token, sessao) -> None:
     ticket = ticket_service.criar_ticket(sessao, TicketCriar(title="Some"))
     ticket_service.excluir_ticket(sessao, ticket.id)

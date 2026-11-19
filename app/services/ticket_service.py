@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import OperacaoNaoPermitida, RecursoNaoEncontrado
@@ -162,11 +162,43 @@ def _tickets_ordenados(
     return tickets
 
 
-def _reindexar(tickets: list[Ticket]) -> None:
-    """Renumera posições para 0..n-1 contíguos, na ordem da lista."""
-    for indice, ticket in enumerate(tickets):
-        if ticket.position != indice:
-            ticket.position = indice
+def _contar_vivos(sessao: Session, coluna_id: int) -> int:
+    """Quantos tickets vivos há numa coluna."""
+    total = sessao.scalar(
+        select(func.count())
+        .select_from(Ticket)
+        .where(Ticket.status_id == coluna_id, Ticket.excluido_em.is_(None))
+    )
+    return int(total or 0)
+
+
+def _deslocar(
+    sessao: Session,
+    coluna_id: int,
+    delta: int,
+    *,
+    de: int | None = None,
+    ate: int | None = None,
+    maior_que: int | None = None,
+    menor_que: int | None = None,
+) -> None:
+    """Soma `delta` à posição de uma faixa de cards, num UPDATE em conjunto.
+
+    Mover um card não precisa carregar e reescrever a coluna inteira: desloca só
+    as posições da faixa afetada direto no banco, mantendo-as contíguas.
+    """
+    condicoes = [Ticket.status_id == coluna_id, Ticket.excluido_em.is_(None)]
+    if de is not None:
+        condicoes.append(Ticket.position >= de)
+    if ate is not None:
+        condicoes.append(Ticket.position <= ate)
+    if maior_que is not None:
+        condicoes.append(Ticket.position > maior_que)
+    if menor_que is not None:
+        condicoes.append(Ticket.position < menor_que)
+    sessao.execute(
+        update(Ticket).where(*condicoes).values(position=Ticket.position + delta)
+    )
 
 
 def mover_ticket(
@@ -188,16 +220,28 @@ def mover_ticket(
     ticket = obter_ticket(sessao, ticket_id)
     coluna = kanban_service.obter_coluna(sessao, coluna_id)
     antiga = ticket.status_id
+    pos_antiga = ticket.position
 
-    destino = _tickets_ordenados(sessao, coluna.id, excluir_id=ticket.id)
-    indice = len(destino) if posicao is None else max(0, min(posicao, len(destino)))
-    destino.insert(indice, ticket)
+    # Vagas no destino, fora o próprio card quando é a mesma coluna.
+    vagas = _contar_vivos(sessao, coluna.id) - (1 if antiga == coluna.id else 0)
+    indice = vagas if posicao is None else max(0, min(posicao, vagas))
 
-    ticket.status_id = coluna.id
-    _reindexar(destino)
-
-    if antiga != coluna.id:
-        _reindexar(_tickets_ordenados(sessao, antiga, excluir_id=ticket.id))
+    if antiga == coluna.id:
+        # Reordenar na mesma coluna: desloca só a faixa entre a origem e o
+        # destino, com um UPDATE em conjunto (não carrega os cards um a um).
+        if indice > pos_antiga:
+            _deslocar(sessao, coluna.id, -1, maior_que=pos_antiga, ate=indice)
+            ticket.position = indice
+        elif indice < pos_antiga:
+            _deslocar(sessao, coluna.id, +1, de=indice, menor_que=pos_antiga)
+            ticket.position = indice
+        # indice == pos_antiga: nada muda. Mesma coluna não gera histórico.
+    else:
+        # Fecha o buraco na origem e abre espaço no destino, cada um num UPDATE.
+        _deslocar(sessao, antiga, -1, maior_que=pos_antiga)
+        _deslocar(sessao, coluna.id, +1, de=indice)
+        ticket.status_id = coluna.id
+        ticket.position = indice
         _registrar(
             sessao,
             ticket,
