@@ -337,7 +337,10 @@ const ROTULO_PRIO = {
 };
 
 let arrastando = null; // elemento do card em arrasto
+let houveDrag = false; // distingue arrastar de clicar no card
 let colunasKanban = []; // colunas atuais, para o seletor do formulário
+let edicao = null; // null = criando; senão = id do ticket em edição
+let confirmandoExcluir = false; // segundo clique no Excluir confirma
 
 /** Monta o elemento de um card. textContent em tudo: título é dado do usuário. */
 function montarCard(ticket) {
@@ -385,11 +388,21 @@ function montarCard(ticket) {
 
   card.addEventListener("dragstart", () => {
     arrastando = card;
+    houveDrag = true;
     requestAnimationFrame(() => card.classList.add("arrastando"));
   });
   card.addEventListener("dragend", () => {
     card.classList.remove("arrastando");
     arrastando = null;
+    // Solta a trava do clique só depois do clique "fantasma" que segue o drop.
+    setTimeout(() => {
+      houveDrag = false;
+    }, 50);
+  });
+  // Clicar (sem arrastar) abre a edição do card.
+  card.addEventListener("click", () => {
+    if (houveDrag) return;
+    abrirEditarCard(ticket);
   });
   return card;
 }
@@ -493,7 +506,21 @@ async function carregarKanban() {
 
 // ---------- Novo card (criação manual) ----------
 
+function resetExcluir() {
+  confirmandoExcluir = false;
+  const botao = el("novo-excluir");
+  botao.textContent = "Excluir";
+  botao.classList.remove("confirmando");
+}
+
 function abrirNovoCard() {
+  edicao = null;
+  el("form-titulo").textContent = "Novo card";
+  el("novo-salvar").textContent = "Criar";
+  el("novo-coluna-campo").hidden = false; // criar escolhe a coluna
+  el("novo-excluir").hidden = true;
+  resetExcluir();
+
   const seletor = el("novo-coluna");
   seletor.textContent = "";
   for (const coluna of colunasKanban) {
@@ -509,7 +536,26 @@ function abrirNovoCard() {
   el("novo-title").focus();
 }
 
-async function salvarNovoCard(evento) {
+function abrirEditarCard(ticket) {
+  edicao = ticket.id;
+  el("form-titulo").textContent = "Editar card";
+  el("novo-salvar").textContent = "Salvar";
+  el("novo-coluna-campo").hidden = true; // coluna muda pelo arrasto, não aqui
+  el("novo-excluir").hidden = false;
+  resetExcluir();
+
+  el("form-card").reset();
+  el("novo-title").value = ticket.title;
+  el("novo-priority").value = ticket.priority;
+  el("novo-assignee").value = ticket.assignee ?? "";
+  el("novo-due").value = ticket.due_date ?? "";
+  el("novo-category").value = ticket.category ?? "";
+  el("novo-erro").hidden = true;
+  el("dialogo-card").showModal();
+  el("novo-title").focus();
+}
+
+async function salvarCard(evento) {
   evento.preventDefault();
   const titulo = el("novo-title").value.trim();
   if (!titulo) {
@@ -517,32 +563,68 @@ async function salvarNovoCard(evento) {
     return; // o required do input já sinaliza; não chama a API à toa
   }
 
-  // Só manda os opcionais que foram preenchidos.
-  const corpo = { title: titulo, priority: el("novo-priority").value };
-  const coluna = el("novo-coluna").value;
-  if (coluna) corpo.status_id = Number(coluna);
-  const assignee = el("novo-assignee").value.trim();
-  if (assignee) corpo.assignee = assignee;
-  const due = el("novo-due").value;
-  if (due) corpo.due_date = due;
-  const categoria = el("novo-category").value.trim();
-  if (categoria) corpo.category = categoria;
-
   try {
-    await api("/tickets", { method: "POST", body: JSON.stringify(corpo) });
+    if (edicao === null) {
+      // Criar: só manda os opcionais preenchidos.
+      const corpo = { title: titulo, priority: el("novo-priority").value };
+      const coluna = el("novo-coluna").value;
+      if (coluna) corpo.status_id = Number(coluna);
+      const assignee = el("novo-assignee").value.trim();
+      if (assignee) corpo.assignee = assignee;
+      const due = el("novo-due").value;
+      if (due) corpo.due_date = due;
+      const categoria = el("novo-category").value.trim();
+      if (categoria) corpo.category = categoria;
+      await api("/tickets", { method: "POST", body: JSON.stringify(corpo) });
+    } else {
+      // Editar: manda os campos editáveis; vazio limpa o campo. Coluna não entra.
+      const corpo = {
+        title: titulo,
+        priority: el("novo-priority").value,
+        assignee: el("novo-assignee").value.trim() || null,
+        due_date: el("novo-due").value || null,
+        category: el("novo-category").value.trim() || null,
+      };
+      await api(`/tickets/${edicao}`, {
+        method: "PATCH",
+        body: JSON.stringify(corpo),
+      });
+    }
     el("dialogo-card").close();
-    carregarKanban(); // recarrega o quadro com o card novo
+    carregarKanban();
   } catch (erro) {
     const alvo = el("novo-erro");
-    alvo.textContent = `Não foi possível criar: ${erro.message}`;
+    alvo.textContent = `Não foi possível salvar: ${erro.message}`;
     alvo.hidden = false;
+  }
+}
+
+/** Excluir pede confirmação: primeiro clique arma, segundo clique exclui. */
+async function cliqueExcluir() {
+  if (edicao === null) return;
+  if (!confirmandoExcluir) {
+    confirmandoExcluir = true;
+    const botao = el("novo-excluir");
+    botao.textContent = "Confirmar exclusão";
+    botao.classList.add("confirmando");
+    return;
+  }
+  try {
+    await api(`/tickets/${edicao}`, { method: "DELETE" });
+    el("dialogo-card").close();
+    carregarKanban();
+  } catch (erro) {
+    el("novo-erro").textContent = `Não foi possível excluir: ${erro.message}`;
+    el("novo-erro").hidden = false;
+    resetExcluir();
   }
 }
 
 function ligarNovoCard() {
   el("btn-novo-card")?.addEventListener("click", abrirNovoCard);
   el("novo-cancelar")?.addEventListener("click", () => el("dialogo-card").close());
-  el("form-card")?.addEventListener("submit", salvarNovoCard);
+  el("form-card")?.addEventListener("submit", salvarCard);
+  el("novo-excluir")?.addEventListener("click", cliqueExcluir);
 }
 
 // ---------- Dashboard ----------

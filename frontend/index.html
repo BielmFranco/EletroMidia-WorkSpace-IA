@@ -127,7 +127,7 @@
 
           <dialog class="dialogo" id="dialogo-card">
             <form class="form-card" id="form-card">
-              <h3>Novo card</h3>
+              <h3 id="form-titulo">Novo card</h3>
               <label>
                 Título
                 <input type="text" id="novo-title" maxlength="300" required />
@@ -142,7 +142,7 @@
                     <option value="critica">Crítica</option>
                   </select>
                 </label>
-                <label>
+                <label id="novo-coluna-campo">
                   Coluna
                   <select id="novo-coluna"></select>
                 </label>
@@ -163,8 +163,14 @@
               </label>
               <p class="form-erro" id="novo-erro" hidden></p>
               <div class="form-acoes">
+                <button class="botao botao-perigo" type="button" id="novo-excluir" hidden>
+                  Excluir
+                </button>
+                <span class="form-espaco"></span>
                 <button class="botao" type="button" id="novo-cancelar">Cancelar</button>
-                <button class="botao botao-primario" type="submit">Criar</button>
+                <button class="botao botao-primario" type="submit" id="novo-salvar">
+                  Criar
+                </button>
               </div>
             </form>
           </dialog>

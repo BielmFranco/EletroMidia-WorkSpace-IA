@@ -25,6 +25,7 @@ from app.core.config import Configuracao
 from app.core.exceptions import (
     ConfiguracaoInvalida,
     DadosInvalidos,
+    OperacaoNaoPermitida,
     RecursoNaoEncontrado,
 )
 from app.database import models
@@ -32,7 +33,7 @@ from app.database.models import Ticket
 from app.importacao import leitor, presets
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao
-from app.schemas.ticket import TicketCriar, TicketMover
+from app.schemas.ticket import TicketCriar, TicketEditar, TicketMover
 from app.services import (
     dashboard_service,
     importacao_service,
@@ -253,6 +254,34 @@ def criar_app(
                     status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
                 ) from erro
             return _ticket_json(ticket)
+
+    @api.patch("/tickets/{ticket_id}")
+    async def editar(ticket_id: int, dados: TicketEditar) -> dict:
+        """Edita os campos enviados de um ticket. Não muda coluna (isso é o arrasto)."""
+        with fabrica_sessao() as sessao:
+            try:
+                ticket = ticket_service.editar_ticket(sessao, ticket_id, dados)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            return _ticket_json(ticket)
+
+    @api.delete("/tickets/{ticket_id}")
+    async def excluir(ticket_id: int) -> dict:
+        """Exclui (soft delete) um ticket. Já excluído responde 409."""
+        with fabrica_sessao() as sessao:
+            try:
+                ticket = ticket_service.excluir_ticket(sessao, ticket_id)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            except OperacaoNaoPermitida as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=str(erro)
+                ) from erro
+            return {"id": ticket.id, "excluido": True}
 
     @api.post("/tickets/{ticket_id}/mover")
     async def mover(ticket_id: int, destino: TicketMover) -> dict:
