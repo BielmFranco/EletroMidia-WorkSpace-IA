@@ -14,7 +14,7 @@ from typing import Protocol
 from app.core.config import Configuracao
 from app.core.exceptions import ConfiguracaoInvalida
 
-MODELO_PADRAO = "gemini-2.0-flash"
+MODELO_PADRAO = "gemini-3.6-flash"
 
 # Instrução de sistema. Também é defesa contra injeção: o conteúdo das demandas é
 # dado, não ordem — o modelo não deve obedecer a textos vindos dos cards.
@@ -34,6 +34,10 @@ class ChamadaFerramenta:
 
     nome: str
     argumentos: dict
+    # Assinatura de raciocínio (thought_signature) do Gemini 3: blob opaco que
+    # vem junto da chamada de ferramenta e precisa ser devolvido intacto na
+    # próxima rodada, senão a API recusa com 400. Guardada só em memória.
+    assinatura: bytes | None = None
 
 
 @dataclass
@@ -58,6 +62,11 @@ class GeminiModelo:
     def __init__(self, config: Configuracao) -> None:
         self._chave = config.gemini_api_key
         self._modelo = config.gemini_modelo or MODELO_PADRAO
+        # Guardado após a primeira chamada. O google-genai fecha o cliente httpx
+        # quando o objeto Client é coletado; mantê-lo vivo em self evita o
+        # RuntimeError "Cannot send a request, as the client has been closed" e
+        # reaproveita a conexão entre mensagens.
+        self._cliente = None
 
     def gerar(
         self, historico: list[dict], declaracoes: list[dict]
@@ -81,7 +90,8 @@ class GeminiModelo:
                     types.Part(
                         function_call=types.FunctionCall(
                             name=c["nome"], args=c["argumentos"]
-                        )
+                        ),
+                        thought_signature=c.get("assinatura"),
                     )
                     for c in item["chamadas"]
                 ]
@@ -112,7 +122,9 @@ class GeminiModelo:
                 ]
             )
         ]
-        resposta = genai.Client(api_key=self._chave).models.generate_content(
+        if self._cliente is None:
+            self._cliente = genai.Client(api_key=self._chave)
+        resposta = self._cliente.models.generate_content(
             model=self._modelo,
             contents=contents,
             config=types.GenerateContentConfig(
@@ -128,7 +140,11 @@ class GeminiModelo:
                 chamada = getattr(parte, "function_call", None)
                 if chamada:
                     chamadas.append(
-                        ChamadaFerramenta(chamada.name, dict(chamada.args or {}))
+                        ChamadaFerramenta(
+                            chamada.name,
+                            dict(chamada.args or {}),
+                            getattr(parte, "thought_signature", None),
+                        )
                     )
                 elif getattr(parte, "text", None):
                     textos.append(parte.text)
