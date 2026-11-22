@@ -50,7 +50,11 @@ def conversar(
                 {
                     "papel": "assistente",
                     "chamadas": [
-                        {"nome": c.nome, "argumentos": c.argumentos}
+                        {
+                            "nome": c.nome,
+                            "argumentos": c.argumentos,
+                            "assinatura": c.assinatura,
+                        }
                         for c in resposta.chamadas
                     ],
                 }
