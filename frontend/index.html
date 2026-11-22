@@ -56,6 +56,12 @@
             </svg>
             <span>Analytics</span>
           </button>
+          <button class="nav-item" type="button" data-view="assistente">
+            <svg class="nav-icone" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            <span>Assistente</span>
+          </button>
           <button class="nav-item" type="button" data-view="configuracoes">
             <svg class="nav-icone" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
@@ -238,6 +244,45 @@
             <h2>Analytics</h2>
             <p>Distribuição por prioridade, carga por responsável e evolução das atividades ao longo do tempo.</p>
             <p class="nota">Em construção — Fase 5.</p>
+          </div>
+        </section>
+
+        <section class="view" id="view-assistente" data-view="assistente" hidden>
+          <div class="vazio" id="ia-desligada" hidden>
+            <h2>Assistente desligado</h2>
+            <p>
+              Para ligar, configure a chave do Gemini (AIDM_IA_HABILITADA=true e
+              AIDM_GEMINI_API_KEY). Enquanto desligado, nenhum dado sai da máquina.
+            </p>
+            <p class="nota">
+              Com o assistente ligado, os campos das demandas usados em cada
+              conversa são enviados à API do Google.
+            </p>
+          </div>
+
+          <div class="ia" id="ia-chat" hidden>
+            <div class="ia-mensagens" id="ia-mensagens"></div>
+            <p class="imp-erro" id="ia-erro" hidden></p>
+            <div class="ia-sugestoes" id="ia-sugestoes">
+              <button class="botao ia-sugestao" type="button">Resumo geral</button>
+              <button class="botao ia-sugestao" type="button">O que está vencido?</button>
+              <button class="botao ia-sugestao" type="button">Quem tem mais carga?</button>
+            </div>
+            <form class="ia-entrada" id="ia-form">
+              <input
+                type="text"
+                id="ia-texto"
+                placeholder="Pergunte sobre as demandas…"
+                autocomplete="off"
+              />
+              <button class="botao botao-primario" type="submit" id="ia-enviar">
+                Enviar
+              </button>
+            </form>
+            <p class="nota ia-aviso">
+              O assistente só consulta — não altera nada. Com ele ligado, os dados
+              usados na conversa vão para a API do Google.
+            </p>
           </div>
         </section>
 

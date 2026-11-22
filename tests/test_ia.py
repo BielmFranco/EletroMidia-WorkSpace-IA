@@ -1,0 +1,165 @@
+"""Assistente de IA: ferramentas de leitura, laço de conversa e rotas.
+
+Nenhum teste chama a API do Gemini — o laço é exercido com um modelo falso que
+devolve respostas roteirizadas. Isso cobre tudo menos a tradução para o SDK, que
+só roda com uma chave real (o usuário verifica).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+
+from fastapi.testclient import TestClient
+
+from app.api import seguranca
+from app.api.server import criar_app
+from app.database.models import Prioridade
+from app.ia import ferramentas
+from app.ia.modelo import ChamadaFerramenta, RespostaModelo
+from app.schemas.ticket import TicketCriar
+from app.services import ia_service, ticket_service
+
+
+class ModeloFalso:
+    """Devolve respostas roteirizadas e guarda o histórico que recebeu."""
+
+    def __init__(self, respostas):
+        self.respostas = list(respostas)
+        self.historicos = []
+
+    def gerar(self, historico, declaracoes):
+        self.historicos.append([dict(h) for h in historico])
+        return self.respostas.pop(0)
+
+
+def _auth(token):
+    return {seguranca.CABECALHO: token}
+
+
+# --- Ferramentas (só leitura) ----------------------------------------------
+
+
+def test_ferramentas_sao_so_leitura() -> None:
+    # Nenhuma ferramenta de escrita exposta ao modelo nesta fase.
+    assert set(ferramentas.FERRAMENTAS) == {
+        "resumo_demandas",
+        "listar_colunas",
+        "buscar_demandas",
+    }
+
+
+def test_buscar_demandas(sessao) -> None:
+    ticket_service.criar_ticket(
+        sessao, TicketCriar(title="Trocar lâmpada", assignee="Ana")
+    )
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Revisar contrato"))
+
+    achados = ferramentas.buscar_demandas(sessao, busca="Ana")
+
+    assert [d["titulo"] for d in achados] == ["Trocar lâmpada"]
+    assert achados[0]["coluna"] == "Backlog"
+
+
+def test_resumo_demandas(sessao) -> None:
+    ticket_service.criar_ticket(
+        sessao, TicketCriar(title="X", priority=Prioridade.CRITICA)
+    )
+    resumo = ferramentas.resumo_demandas(sessao)
+    assert resumo["total"] == 1
+
+
+# --- Laço de conversa -------------------------------------------------------
+
+
+def test_conversa_resposta_direta(fabrica_sessao) -> None:
+    modelo = ModeloFalso([RespostaModelo(texto="Olá, posso ajudar.")])
+
+    resposta, _ = ia_service.conversar(modelo, fabrica_sessao, [], "oi")
+
+    assert resposta == "Olá, posso ajudar."
+
+
+def test_conversa_usa_ferramenta(fabrica_sessao, sessao) -> None:
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Pendente"))
+    modelo = ModeloFalso(
+        [
+            RespostaModelo(chamadas=[ChamadaFerramenta("resumo_demandas", {})]),
+            RespostaModelo(texto="Você tem 1 demanda."),
+        ]
+    )
+
+    resposta, historico = ia_service.conversar(
+        modelo, fabrica_sessao, [], "quantas demandas?"
+    )
+
+    assert resposta == "Você tem 1 demanda."
+    # A segunda chamada ao modelo já viu o resultado da ferramenta.
+    segunda_vez = modelo.historicos[1]
+    assert any(h["papel"] == "ferramenta" for h in segunda_vez)
+
+
+def test_ferramenta_desconhecida_nao_quebra(fabrica_sessao) -> None:
+    modelo = ModeloFalso(
+        [
+            RespostaModelo(chamadas=[ChamadaFerramenta("apagar_tudo", {})]),
+            RespostaModelo(texto="Não consegui isso."),
+        ]
+    )
+
+    resposta, _ = ia_service.conversar(modelo, fabrica_sessao, [], "apaga tudo")
+
+    assert resposta == "Não consegui isso."
+    erro = modelo.historicos[1][-1]["resultado"]
+    assert "desconhecida" in erro["erro"]
+
+
+def test_responder_persiste_conversa(fabrica_sessao) -> None:
+    modelo = ModeloFalso(
+        [
+            RespostaModelo(texto="Primeira resposta."),
+            RespostaModelo(texto="Segunda resposta."),
+        ]
+    )
+
+    cid, r1 = ia_service.responder(modelo, fabrica_sessao, "oi")
+    assert r1 == "Primeira resposta."
+
+    # Continua a mesma conversa: o histórico anterior volta ao modelo.
+    cid2, r2 = ia_service.responder(modelo, fabrica_sessao, "e agora?", conversa_id=cid)
+    assert cid2 == cid
+    historico_visto = modelo.historicos[-1]
+    textos = [h.get("texto") for h in historico_visto]
+    assert "oi" in textos and "Primeira resposta." in textos
+
+
+# --- Rotas ------------------------------------------------------------------
+
+
+def test_ia_estado_desligado(cliente, token) -> None:
+    resposta = cliente.get("/api/ia/estado", headers=_auth(token))
+    assert resposta.status_code == 200
+    assert resposta.json()["habilitada"] is False
+
+
+def test_ia_mensagem_desligado_409(cliente, token) -> None:
+    resposta = cliente.post(
+        "/api/ia/mensagem", json={"texto": "oi"}, headers=_auth(token)
+    )
+    assert resposta.status_code == 409
+
+
+def test_ia_mensagem_responde_com_ia_ligada(config, token, fabrica_sessao) -> None:
+    cfg = dataclasses.replace(
+        config, ia_habilitada=True, gemini_api_key="chave-de-teste"
+    )
+    modelo = ModeloFalso([RespostaModelo(texto="Você tem demandas a revisar.")])
+
+    with TestClient(criar_app(cfg, token, fabrica_sessao, modelo_ia=modelo)) as c:
+        resposta = c.post(
+            "/api/ia/mensagem", json={"texto": "resumo"}, headers=_auth(token)
+        )
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert "demandas" in corpo["resposta"]
+    assert corpo["conversa_id"] is not None
