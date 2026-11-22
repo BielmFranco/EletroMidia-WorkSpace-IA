@@ -791,13 +791,174 @@ async function carregarDashboard() {
 let iaConversa = null; // id da conversa atual
 let iaOcupado = false;
 
-function montarBolha(papel, texto) {
-  const bolha = document.createElement("div");
-  bolha.className = `ia-bolha ia-bolha-${papel}`;
-  bolha.textContent = texto;
-  el("ia-mensagens").append(bolha);
-  el("ia-mensagens").scrollTop = el("ia-mensagens").scrollHeight;
-  return bolha;
+// Nome curto de cada ferramenta para o chip "Consultou:".
+const NOME_FERRAMENTA = {
+  resumo_demandas: "resumo",
+  listar_colunas: "colunas",
+  buscar_demandas: "busca",
+};
+
+function escaparHtml(s) {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+// Trechos em linha: `código` e **negrito**. Recebe texto JÁ escapado.
+function formatarInline(s) {
+  return s
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+}
+
+/**
+ * Converte um subconjunto seguro de markdown em HTML. O texto do modelo é
+ * escapado ANTES de qualquer tag entrar, então nunca interpolamos HTML cru —
+ * trato a resposta como dado não confiável.
+ */
+function markdownSeguro(texto) {
+  const linhas = escaparHtml(texto).split(/\r?\n/);
+  const partes = [];
+  let lista = null; // "ul" | "ol" | null
+  const fecharLista = () => {
+    if (lista) {
+      partes.push(`</${lista}>`);
+      lista = null;
+    }
+  };
+
+  for (const bruta of linhas) {
+    const linha = bruta.trimEnd();
+    let m;
+    if ((m = linha.match(/^\s*[-*]\s+(.*)$/))) {
+      if (lista !== "ul") {
+        fecharLista();
+        partes.push("<ul>");
+        lista = "ul";
+      }
+      partes.push(`<li>${formatarInline(m[1])}</li>`);
+    } else if ((m = linha.match(/^\s*\d+\.\s+(.*)$/))) {
+      if (lista !== "ol") {
+        fecharLista();
+        partes.push("<ol>");
+        lista = "ol";
+      }
+      partes.push(`<li>${formatarInline(m[1])}</li>`);
+    } else if ((m = linha.match(/^\s*#{1,3}\s+(.*)$/))) {
+      fecharLista();
+      partes.push(`<p class="md-titulo">${formatarInline(m[1])}</p>`);
+    } else if (linha.trim() === "") {
+      fecharLista();
+    } else {
+      fecharLista();
+      partes.push(`<p>${formatarInline(linha)}</p>`);
+    }
+  }
+  fecharLista();
+  return partes.join("");
+}
+
+function rolarFim() {
+  const c = el("ia-mensagens");
+  c.scrollTop = c.scrollHeight;
+}
+
+/** Um turno de conversa: cabeçalho com autor + área de conteúdo. */
+function montarTurno(papel) {
+  const turno = document.createElement("div");
+  turno.className = `ia-turno ia-turno-${papel}`;
+
+  const autor = document.createElement("div");
+  autor.className = "ia-autor";
+  const avatar = document.createElement("span");
+  avatar.className = "ia-avatar";
+  avatar.textContent = papel === "assistente" ? "IA" : "Eu";
+  const nome = document.createElement("span");
+  nome.className = "ia-autor-nome";
+  nome.textContent = papel === "assistente" ? "Assistente" : "Você";
+  autor.append(avatar, nome);
+
+  const conteudo = document.createElement("div");
+  conteudo.className = "ia-conteudo";
+
+  turno.append(autor, conteudo);
+  el("ia-mensagens").append(turno);
+  rolarFim();
+  return { turno, conteudo };
+}
+
+/** Preenche o conteúdo do assistente: cartão (se houve resumo), texto, rodapé. */
+function preencherResposta(conteudo, dados) {
+  conteudo.textContent = "";
+  const usadas = dados.ferramentas ?? [];
+  const resumo = usadas.find((f) => f.nome === "resumo_demandas")?.resultado;
+  if (resumo) conteudo.append(montarCartaoResumo(resumo));
+
+  const corpo = document.createElement("div");
+  corpo.className = "ia-corpo ia-markdown";
+  corpo.innerHTML = markdownSeguro(dados.resposta || "");
+  conteudo.append(corpo);
+
+  const rodape = document.createElement("div");
+  rodape.className = "ia-rodape";
+
+  const copiar = document.createElement("button");
+  copiar.type = "button";
+  copiar.className = "ia-acao";
+  copiar.textContent = "Copiar";
+  copiar.addEventListener("click", () => {
+    navigator.clipboard?.writeText(dados.resposta || "");
+    copiar.textContent = "Copiado";
+    setTimeout(() => (copiar.textContent = "Copiar"), 1500);
+  });
+  rodape.append(copiar);
+
+  if (usadas.length) {
+    const chip = document.createElement("span");
+    chip.className = "ia-ferramentas";
+    const nomes = [...new Set(usadas.map((f) => f.nome))].map(
+      (n) => NOME_FERRAMENTA[n] ?? n,
+    );
+    chip.textContent = `Consultou: ${nomes.join(", ")}`;
+    rodape.append(chip);
+  }
+  conteudo.append(rodape);
+  rolarFim();
+}
+
+/** Cartão com os números crus do banco (zero alucinação): total + prioridades. */
+function montarCartaoResumo(resumo) {
+  const card = document.createElement("div");
+  card.className = "ia-cartao";
+
+  const criticas =
+    resumo.por_prioridade?.find((p) => p.prioridade === "critica")?.total ?? 0;
+  const tiles = document.createElement("div");
+  tiles.className = "ia-cartao-tiles";
+  tiles.append(montarTile("Total", resumo.total), montarTile("Críticas", criticas));
+  card.append(tiles);
+
+  if (resumo.por_prioridade?.length) {
+    const bloco = document.createElement("div");
+    bloco.className = "ia-cartao-bloco";
+    const titulo = document.createElement("span");
+    titulo.className = "ia-cartao-titulo";
+    titulo.textContent = "Por prioridade";
+    const barras = document.createElement("div");
+    bloco.append(titulo, barras);
+    card.append(bloco);
+    barrasHorizontais(
+      barras,
+      resumo.por_prioridade.map((p) => ({
+        rotulo: ROTULO_PRIO[p.prioridade] ?? p.prioridade,
+        total: p.total,
+        prioridade: p.prioridade,
+      })),
+      (item) => `fill-prio-${item.prioridade}`,
+    );
+  }
+  return card;
 }
 
 async function carregarAssistente() {
@@ -817,8 +978,10 @@ async function enviarIA(texto) {
   iaOcupado = true;
   el("ia-erro").hidden = true;
   el("ia-texto").value = "";
-  montarBolha("usuario", texto);
-  const pensando = montarBolha("assistente", "…");
+  const usuario = montarTurno("usuario");
+  usuario.conteudo.textContent = texto;
+  const assistente = montarTurno("assistente");
+  assistente.conteudo.innerHTML = '<span class="ia-reticencias">…</span>';
 
   try {
     const corpo = { texto };
@@ -828,14 +991,14 @@ async function enviarIA(texto) {
       body: JSON.stringify(corpo),
     });
     iaConversa = dados.conversa_id;
-    pensando.textContent = dados.resposta;
+    preencherResposta(assistente.conteudo, dados);
   } catch (erro) {
-    pensando.remove();
+    assistente.turno.remove();
     el("ia-erro").textContent = `Não foi possível responder: ${erro.message}`;
     el("ia-erro").hidden = false;
   } finally {
     iaOcupado = false;
-    el("ia-mensagens").scrollTop = el("ia-mensagens").scrollHeight;
+    rolarFim();
   }
 }
 

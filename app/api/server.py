@@ -25,6 +25,7 @@ from app.core.config import Configuracao
 from app.core.exceptions import (
     ConfiguracaoInvalida,
     DadosInvalidos,
+    LimiteIAExcedido,
     OperacaoNaoPermitida,
     RecursoNaoEncontrado,
 )
@@ -383,7 +384,7 @@ def criar_app(
                 detail="O assistente está desligado. Ligue com a chave do Gemini.",
             )
         try:
-            conversa_id, resposta = ia_service.responder(
+            conversa_id, resposta, ferramentas_usadas = ia_service.responder(
                 app.state.modelo_ia,
                 fabrica_sessao,
                 entrada.texto,
@@ -393,13 +394,21 @@ def criar_app(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail=str(erro)
             ) from erro
+        except LimiteIAExcedido as erro:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(erro)
+            ) from erro
         except Exception:  # falha da API/rede não vaza detalhe nem segredo
             log.exception("Falha no assistente de IA")
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="O assistente não respondeu agora. Tente de novo.",
             )
-        return {"conversa_id": conversa_id, "resposta": resposta}
+        return {
+            "conversa_id": conversa_id,
+            "resposta": resposta,
+            "ferramentas": ferramentas_usadas,
+        }
 
     app.include_router(api)
 

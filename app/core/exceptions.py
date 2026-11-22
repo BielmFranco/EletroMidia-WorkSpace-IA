@@ -26,3 +26,7 @@ class RecursoNaoEncontrado(AIDMError):
 
 class OperacaoNaoPermitida(AIDMError):
     """Operação válida em si, mas barrada pela regra de negócio."""
+
+
+class LimiteIAExcedido(AIDMError):
+    """Cota do provedor de IA esgotada (ex.: limite diário do Gemini)."""

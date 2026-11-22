@@ -93,8 +93,13 @@ def responder(
     fabrica_sessao: sessionmaker[Session],
     texto_usuario: str,
     conversa_id: int | None = None,
-) -> tuple[int, str]:
-    """Responde uma mensagem numa conversa, gravando pergunta e resposta."""
+) -> tuple[int, str, list[dict]]:
+    """Responde uma mensagem numa conversa, gravando pergunta e resposta.
+
+    Devolve também as ferramentas consultadas nesta resposta (nome e resultado
+    cru), para a interface montar um cartão com os números do próprio banco em
+    vez de confiar no texto do modelo.
+    """
     historico: list[dict] = []
     with fabrica_sessao() as sessao:
         conversa = _obter_ou_criar(sessao, conversa_id)
@@ -108,7 +113,12 @@ def responder(
             historico.append({"papel": papel, "texto": mensagem.content})
         sessao.commit()
 
-    resposta, _ = conversar(modelo, fabrica_sessao, historico, texto_usuario)
+    resposta, final = conversar(modelo, fabrica_sessao, historico, texto_usuario)
+    ferramentas_usadas = [
+        {"nome": h["nome"], "resultado": h["resultado"]}
+        for h in final
+        if h.get("papel") == "ferramenta"
+    ]
 
     with fabrica_sessao() as sessao:
         conversa = sessao.get(models.ConversaIA, conversa_id)
@@ -120,4 +130,4 @@ def responder(
         )
         sessao.commit()
 
-    return conversa_id, resposta
+    return conversa_id, resposta, ferramentas_usadas

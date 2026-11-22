@@ -1075,30 +1075,213 @@ body {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 4px;
+  padding: 4px 10px 4px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-forte) transparent;
 }
 
-.ia-bolha {
-  max-width: 80%;
-  padding: 10px 14px;
-  border-radius: var(--raio);
-  line-height: 1.45;
-  white-space: pre-wrap;
+.ia-mensagens::-webkit-scrollbar {
+  width: 8px;
+}
+
+.ia-mensagens::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ia-mensagens::-webkit-scrollbar-thumb {
+  background: var(--border-forte);
+  border-radius: 999px;
+}
+
+.ia-mensagens::-webkit-scrollbar-thumb:hover {
+  background: var(--text-3);
+}
+
+/* Um turno ocupa a largura toda, estilo documento: autor em cima, conteúdo
+   recuado sob o nome. Divisória fina separa as rodadas. */
+.ia-turno {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 2px;
+  border-bottom: 1px solid var(--border);
   word-break: break-word;
 }
 
-.ia-bolha-usuario {
-  align-self: flex-end;
+.ia-turno:last-child {
+  border-bottom: 0;
+}
+
+.ia-autor {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.ia-avatar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.ia-turno-assistente .ia-avatar {
   background: var(--brand);
   color: var(--brand-contrast);
 }
 
-.ia-bolha-assistente {
-  align-self: flex-start;
-  background: var(--surface);
-  border: 1px solid var(--border);
+.ia-turno-usuario .ia-avatar {
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--border-forte);
+}
+
+.ia-autor-nome {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.ia-turno-assistente .ia-autor-nome {
+  color: var(--brand-ink);
+}
+
+.ia-turno-usuario .ia-autor-nome {
+  color: var(--text-2);
+}
+
+/* Conteúdo recuado para alinhar sob o nome do autor (avatar 26 + gap 9). */
+.ia-conteudo {
+  padding-left: 35px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   color: var(--text);
+  line-height: 1.55;
+}
+
+.ia-reticencias {
+  color: var(--text-3);
+}
+
+/* Rodapé do assistente: ação de copiar + ferramentas consultadas. */
+.ia-rodape {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ia-acao {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--border-forte);
+  color: var(--text-2);
+  border-radius: var(--raio-pequeno);
+  padding: 4px 11px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ia-acao:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+/* Resposta do assistente com markdown seguro (negrito, listas, código). */
+.ia-markdown {
+  white-space: normal;
+  font-size: 14px;
+}
+
+.ia-markdown p {
+  margin: 0 0 10px;
+}
+
+.ia-markdown p:last-child {
+  margin-bottom: 0;
+}
+
+/* Primeira frase em destaque, como a resposta de abertura da referência. */
+.ia-markdown > p:first-child {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ia-markdown p.md-titulo {
+  font-weight: 700;
+}
+
+.ia-markdown ul,
+.ia-markdown ol {
+  margin: 6px 0 12px;
+  padding-left: 22px;
+}
+
+.ia-markdown li {
+  margin: 6px 0;
+  padding-left: 4px;
+}
+
+.ia-markdown li::marker {
+  color: var(--text-3);
+}
+
+.ia-markdown strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.ia-markdown code {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+/* Cartão visual do resumo: números do próprio banco, não do texto do modelo. */
+.ia-cartao {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 440px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--raio);
+  padding: 14px 16px;
+}
+
+.ia-cartao-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.ia-cartao-bloco {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ia-cartao-titulo {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Chip discreto com as ferramentas consultadas. */
+.ia-ferramentas {
+  font-size: 11px;
+  color: var(--text-3);
 }
 
 .ia-sugestoes {

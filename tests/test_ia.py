@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.api import seguranca
 from app.api.server import criar_app
+from app.core.exceptions import LimiteIAExcedido
 from app.database.models import Prioridade
 from app.ia import ferramentas
 from app.ia.modelo import ChamadaFerramenta, RespostaModelo
@@ -121,15 +122,36 @@ def test_responder_persiste_conversa(fabrica_sessao) -> None:
         ]
     )
 
-    cid, r1 = ia_service.responder(modelo, fabrica_sessao, "oi")
+    cid, r1, _ = ia_service.responder(modelo, fabrica_sessao, "oi")
     assert r1 == "Primeira resposta."
 
     # Continua a mesma conversa: o histórico anterior volta ao modelo.
-    cid2, r2 = ia_service.responder(modelo, fabrica_sessao, "e agora?", conversa_id=cid)
+    cid2, r2, _ = ia_service.responder(
+        modelo, fabrica_sessao, "e agora?", conversa_id=cid
+    )
     assert cid2 == cid
     historico_visto = modelo.historicos[-1]
     textos = [h.get("texto") for h in historico_visto]
     assert "oi" in textos and "Primeira resposta." in textos
+
+
+def test_responder_expoe_ferramentas(fabrica_sessao, sessao) -> None:
+    # A resposta carrega o resultado cru da ferramenta, para a tela montar o
+    # cartão a partir dos números do banco — não do texto do modelo.
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Pendente"))
+    modelo = ModeloFalso(
+        [
+            RespostaModelo(chamadas=[ChamadaFerramenta("resumo_demandas", {})]),
+            RespostaModelo(texto="Você tem demandas."),
+        ]
+    )
+
+    _cid, _resp, ferramentas_usadas = ia_service.responder(
+        modelo, fabrica_sessao, "quantas?"
+    )
+
+    assert [f["nome"] for f in ferramentas_usadas] == ["resumo_demandas"]
+    assert ferramentas_usadas[0]["resultado"]["total"] == 1
 
 
 # --- Rotas ------------------------------------------------------------------
@@ -163,3 +185,23 @@ def test_ia_mensagem_responde_com_ia_ligada(config, token, fabrica_sessao) -> No
     corpo = resposta.json()
     assert "demandas" in corpo["resposta"]
     assert corpo["conversa_id"] is not None
+    assert corpo["ferramentas"] == []
+
+
+def test_ia_mensagem_limite_excedido_429(config, token, fabrica_sessao) -> None:
+    # Cota do Gemini esgotada: o usuário vê 429 com motivo claro, não 502 genérico.
+    cfg = dataclasses.replace(
+        config, ia_habilitada=True, gemini_api_key="chave-de-teste"
+    )
+
+    class ModeloSemCota:
+        def gerar(self, historico, declaracoes):
+            raise LimiteIAExcedido("A cota de uso do Gemini se esgotou por agora.")
+
+    with TestClient(criar_app(cfg, token, fabrica_sessao, modelo_ia=ModeloSemCota())) as c:
+        resposta = c.post(
+            "/api/ia/mensagem", json={"texto": "oi"}, headers=_auth(token)
+        )
+
+    assert resposta.status_code == 429
+    assert "cota" in resposta.json()["detail"].lower()
