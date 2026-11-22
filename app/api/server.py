@@ -34,8 +34,11 @@ from app.importacao import leitor, presets
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao
 from app.schemas.ticket import TicketCriar, TicketEditar, TicketMover
+from app.ia.modelo import GeminiModelo
+from app.schemas.ia import MensagemEntrada
 from app.services import (
     dashboard_service,
+    ia_service,
     importacao_service,
     kanban_service,
     ticket_service,
@@ -72,8 +75,13 @@ def criar_app(
     config: Configuracao,
     token: str,
     fabrica_sessao: sessionmaker[Session],
+    modelo_ia=None,
 ) -> FastAPI:
-    """Monta a aplicação. `token` é o segredo desta execução."""
+    """Monta a aplicação. `token` é o segredo desta execução.
+
+    `modelo_ia` existe para os testes injetarem um modelo falso; em uso real é
+    o adaptador do Gemini, que só fala com a API quando chamado.
+    """
     frontend = raiz_frontend()
     index = frontend / "index.html"
     if not index.is_file():
@@ -91,6 +99,7 @@ def criar_app(
     # A fábrica de sessões fica no estado do app; as rotas das próximas fases
     # abrem uma sessão curta por requisição a partir dela.
     app.state.fabrica_sessao = fabrica_sessao
+    app.state.modelo_ia = modelo_ia or GeminiModelo(config)
 
     @app.middleware("http")
     async def cabecalhos_de_seguranca(request, call_next):
@@ -351,6 +360,46 @@ def criar_app(
         """Indicadores calculados do banco: total, prioridade, coluna, responsável, dia."""
         with fabrica_sessao() as sessao:
             return dashboard_service.resumo(sessao)
+
+    # --- Assistente de IA ---------------------------------------------------
+
+    @api.get("/ia/estado")
+    async def ia_estado() -> dict:
+        """Diz se o assistente está ligado. A tela usa isto para mostrar o painel."""
+        return {
+            "habilitada": config.ia_habilitada,
+            "modelo": config.gemini_modelo,
+        }
+
+    @api.post("/ia/mensagem")
+    async def ia_mensagem(entrada: MensagemEntrada) -> dict:
+        """Envia uma mensagem ao assistente e devolve a resposta.
+
+        Desligado responde 409. O assistente só consulta — não altera nada.
+        """
+        if not config.ia_habilitada:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="O assistente está desligado. Ligue com a chave do Gemini.",
+            )
+        try:
+            conversa_id, resposta = ia_service.responder(
+                app.state.modelo_ia,
+                fabrica_sessao,
+                entrada.texto,
+                entrada.conversa_id,
+            )
+        except ConfiguracaoInvalida as erro:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=str(erro)
+            ) from erro
+        except Exception:  # falha da API/rede não vaza detalhe nem segredo
+            log.exception("Falha no assistente de IA")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="O assistente não respondeu agora. Tente de novo.",
+            )
+        return {"conversa_id": conversa_id, "resposta": resposta}
 
     app.include_router(api)
 

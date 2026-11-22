@@ -1050,3 +1050,90 @@ body {
   outline: 2px solid var(--brand-ink);
   outline-offset: 1px;
 }
+
+/* ---------- Assistente de IA ---------- */
+
+#view-assistente {
+  display: flex;
+  flex-direction: column;
+}
+
+.ia {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+}
+
+.ia-mensagens {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px;
+}
+
+.ia-bolha {
+  max-width: 80%;
+  padding: 10px 14px;
+  border-radius: var(--raio);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ia-bolha-usuario {
+  align-self: flex-end;
+  background: var(--brand);
+  color: var(--brand-contrast);
+}
+
+.ia-bolha-assistente {
+  align-self: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.ia-sugestoes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ia-sugestao {
+  font-size: 12px;
+  padding: 6px 12px;
+}
+
+.ia-entrada {
+  display: flex;
+  gap: 10px;
+}
+
+.ia-entrada input {
+  flex: 1;
+  appearance: none;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-forte);
+  border-radius: var(--raio-pequeno);
+  padding: 11px 14px;
+  font: inherit;
+}
+
+.ia-entrada input:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 1px;
+}
+
+.ia-aviso {
+  margin: 0;
+  text-align: center;
+}

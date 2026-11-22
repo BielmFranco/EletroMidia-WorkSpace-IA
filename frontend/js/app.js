@@ -10,6 +10,7 @@ const TITULOS = {
   kanban: "Kanban",
   importacoes: "Importações",
   analytics: "Analytics",
+  assistente: "Assistente",
   configuracoes: "Configurações",
 };
 
@@ -56,6 +57,7 @@ function mostrarView(nome) {
   // Recarrega ao abrir a aba, para refletir dados recentes.
   if (nome === "kanban") carregarKanban();
   if (nome === "dashboard") carregarDashboard();
+  if (nome === "assistente") carregarAssistente();
 }
 
 function ligarNavegacao() {
@@ -784,9 +786,73 @@ async function carregarDashboard() {
   }
 }
 
+// ---------- Assistente de IA ----------
+
+let iaConversa = null; // id da conversa atual
+let iaOcupado = false;
+
+function montarBolha(papel, texto) {
+  const bolha = document.createElement("div");
+  bolha.className = `ia-bolha ia-bolha-${papel}`;
+  bolha.textContent = texto;
+  el("ia-mensagens").append(bolha);
+  el("ia-mensagens").scrollTop = el("ia-mensagens").scrollHeight;
+  return bolha;
+}
+
+async function carregarAssistente() {
+  try {
+    const estado = await api("/ia/estado");
+    el("ia-desligada").hidden = estado.habilitada;
+    el("ia-chat").hidden = !estado.habilitada;
+  } catch (erro) {
+    el("ia-desligada").hidden = false;
+    el("ia-chat").hidden = true;
+  }
+}
+
+async function enviarIA(texto) {
+  texto = texto.trim();
+  if (!texto || iaOcupado) return;
+  iaOcupado = true;
+  el("ia-erro").hidden = true;
+  el("ia-texto").value = "";
+  montarBolha("usuario", texto);
+  const pensando = montarBolha("assistente", "…");
+
+  try {
+    const corpo = { texto };
+    if (iaConversa) corpo.conversa_id = iaConversa;
+    const dados = await api("/ia/mensagem", {
+      method: "POST",
+      body: JSON.stringify(corpo),
+    });
+    iaConversa = dados.conversa_id;
+    pensando.textContent = dados.resposta;
+  } catch (erro) {
+    pensando.remove();
+    el("ia-erro").textContent = `Não foi possível responder: ${erro.message}`;
+    el("ia-erro").hidden = false;
+  } finally {
+    iaOcupado = false;
+    el("ia-mensagens").scrollTop = el("ia-mensagens").scrollHeight;
+  }
+}
+
+function ligarAssistente() {
+  el("ia-form")?.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    enviarIA(el("ia-texto").value);
+  });
+  for (const botao of document.querySelectorAll(".ia-sugestao")) {
+    botao.addEventListener("click", () => enviarIA(botao.textContent));
+  }
+}
+
 ligarNavegacao();
 ligarImportacao();
 ligarNovoCard();
 ligarFiltros();
+ligarAssistente();
 carregarSaude();
 carregarDashboard(); // Dashboard é a aba inicial.
