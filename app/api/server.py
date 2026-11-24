@@ -38,6 +38,7 @@ from app.schemas.ticket import TicketCriar, TicketEditar, TicketMover
 from app.ia.modelo import GeminiModelo
 from app.schemas.ia import MensagemEntrada
 from app.services import (
+    analytics_service,
     dashboard_service,
     ia_service,
     importacao_service,
@@ -361,6 +362,14 @@ def criar_app(
         """Indicadores calculados do banco: total, prioridade, coluna, responsável, dia."""
         with fabrica_sessao() as sessao:
             return dashboard_service.resumo(sessao)
+
+    # --- Analytics ----------------------------------------------------------
+
+    @api.get("/analytics")
+    async def analytics() -> dict:
+        """Métricas de tempo: lead time, conclusões por dia e taxa de conclusão."""
+        with fabrica_sessao() as sessao:
+            return analytics_service.resumo(sessao)
 
     # --- Assistente de IA ---------------------------------------------------
 

@@ -240,10 +240,28 @@
         </section>
 
         <section class="view" id="view-analytics" data-view="analytics" hidden>
-          <div class="vazio">
-            <h2>Analytics</h2>
-            <p>Distribuição por prioridade, carga por responsável e evolução das atividades ao longo do tempo.</p>
-            <p class="nota">Em construção — Fase 5.</p>
+          <p class="imp-erro" id="analytics-erro" hidden></p>
+          <div class="vazio" id="analytics-vazio" hidden>
+            <h2>Sem demandas concluídas ainda</h2>
+            <p>
+              As métricas de tempo aparecem quando houver demanda concluída —
+              calculadas das datas reais de conclusão, sem número de exemplo.
+              Mova um card para a coluna Concluído no Kanban.
+            </p>
+          </div>
+
+          <div class="dash" id="analytics" hidden>
+            <div class="dash-tiles" id="analytics-tiles"></div>
+            <div class="dash-grade">
+              <div class="cartao dash-bloco">
+                <h3>Lead time — criado até concluído (dias)</h3>
+                <div class="barras" id="analytics-leadtime"></div>
+              </div>
+              <div class="cartao dash-bloco">
+                <h3>Concluídas por dia</h3>
+                <div class="colunas-tempo" id="analytics-dia"></div>
+              </div>
+            </div>
           </div>
         </section>
 
