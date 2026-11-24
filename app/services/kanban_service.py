@@ -29,6 +29,22 @@ def primeira_coluna(sessao: Session) -> models.ColunaKanban:
     return coluna
 
 
+def coluna_final(sessao: Session) -> models.ColunaKanban:
+    """Coluna de maior posição: o estado terminal do quadro ("Concluído").
+
+    Identifica o concluído pela posição, não pelo nome: renomear a última
+    coluna não quebra a marcação de conclusão.
+    """
+    coluna = sessao.scalars(
+        select(models.ColunaKanban)
+        .order_by(models.ColunaKanban.position.desc())
+        .limit(1)
+    ).first()
+    if coluna is None:
+        raise RecursoNaoEncontrado("Nenhuma coluna existe no quadro.")
+    return coluna
+
+
 def obter_coluna(sessao: Session, coluna_id: int) -> models.ColunaKanban:
     coluna = sessao.get(models.ColunaKanban, coluna_id)
     if coluna is None:

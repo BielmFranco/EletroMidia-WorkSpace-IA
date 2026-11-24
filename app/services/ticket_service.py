@@ -80,6 +80,16 @@ def criar_ticket(
     else:
         coluna = kanban_service.obter_coluna(sessao, dados.status_id)
 
+    # Nascer direto na coluna final (card manual criado em Concluído) já marca
+    # a conclusão. Só consulta a coluna final quando um status foi escolhido —
+    # a importação não define status, então nunca paga esse custo por linha.
+    concluido_em = None
+    if (
+        dados.status_id is not None
+        and coluna.id == kanban_service.coluna_final(sessao).id
+    ):
+        concluido_em = _agora()
+
     ticket = Ticket(
         title=dados.title,
         description=dados.description,
@@ -91,6 +101,7 @@ def criar_ticket(
         source_import_id=dados.source_import_id,
         external_id=dados.external_id,
         position=_proxima_posicao(sessao, coluna.id),
+        completed_at=concluido_em,
     )
     sessao.add(ticket)
     sessao.flush()  # garante o id antes de registrar o histórico
@@ -242,6 +253,13 @@ def mover_ticket(
         _deslocar(sessao, coluna.id, +1, de=indice)
         ticket.status_id = coluna.id
         ticket.position = indice
+        # Entrar na coluna final (Concluído) marca a data de conclusão; sair
+        # dela a limpa. Métrica de tempo depende disso.
+        final_id = kanban_service.coluna_final(sessao).id
+        if coluna.id == final_id:
+            ticket.completed_at = _agora()
+        elif antiga == final_id:
+            ticket.completed_at = None
         _registrar(
             sessao,
             ticket,
