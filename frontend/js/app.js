@@ -57,6 +57,7 @@ function mostrarView(nome) {
   // Recarrega ao abrir a aba, para refletir dados recentes.
   if (nome === "kanban") carregarKanban();
   if (nome === "dashboard") carregarDashboard();
+  if (nome === "analytics") carregarAnalytics();
   if (nome === "assistente") carregarAssistente();
 }
 
@@ -783,6 +784,49 @@ async function carregarDashboard() {
   } catch (erro) {
     el("dash-erro").textContent = `Falha ao carregar os indicadores: ${erro.message}`;
     el("dash-erro").hidden = false;
+  }
+}
+
+// ---------- Analytics ----------
+
+function montarAnalytics(dados) {
+  const lt = dados.lead_time;
+  const tiles = el("analytics-tiles");
+  tiles.textContent = "";
+  tiles.append(
+    montarTile("Concluídas", dados.concluidos),
+    montarTile("Taxa de conclusão", `${Math.round(dados.taxa_conclusao * 100)}%`),
+    montarTile("Lead time médio", lt.media_dias == null ? "—" : `${lt.media_dias} d`),
+    montarTile("Mediana", lt.mediana_dias == null ? "—" : `${lt.mediana_dias} d`),
+  );
+
+  // Mínimo, mediana, média e máximo na mesma escala de dias.
+  barrasHorizontais(
+    el("analytics-leadtime"),
+    lt.amostra === 0
+      ? []
+      : [
+          { rotulo: "Mínimo", total: lt.min_dias },
+          { rotulo: "Mediana", total: lt.mediana_dias },
+          { rotulo: "Média", total: lt.media_dias },
+          { rotulo: "Máximo", total: lt.max_dias },
+        ],
+  );
+
+  colunasTempo(el("analytics-dia"), dados.concluidos_por_dia);
+}
+
+async function carregarAnalytics() {
+  try {
+    const dados = await api("/analytics");
+    const vazio = dados.concluidos === 0;
+    el("analytics-vazio").hidden = !vazio;
+    el("analytics").hidden = vazio;
+    if (!vazio) montarAnalytics(dados);
+    el("analytics-erro").hidden = true;
+  } catch (erro) {
+    el("analytics-erro").textContent = `Falha ao carregar as métricas: ${erro.message}`;
+    el("analytics-erro").hidden = false;
   }
 }
 
