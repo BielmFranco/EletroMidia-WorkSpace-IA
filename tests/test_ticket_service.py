@@ -116,6 +116,64 @@ def test_mover_entre_colunas_renumera_as_duas(sessao) -> None:
     assert chegou[0].position == 0
 
 
+def test_criar_direto_em_concluido_marca_completed_at(sessao) -> None:
+    concluido = kanban_service.coluna_final(sessao)
+
+    ticket = ticket_service.criar_ticket(
+        sessao, TicketCriar(title="Já feita", status_id=concluido.id)
+    )
+
+    assert ticket.completed_at is not None
+
+
+def test_criar_em_coluna_comum_nao_marca(sessao) -> None:
+    andamento = _coluna(sessao, "Em andamento")
+
+    ticket = ticket_service.criar_ticket(
+        sessao, TicketCriar(title="Em curso", status_id=andamento.id)
+    )
+
+    assert ticket.completed_at is None
+
+
+def test_mover_para_concluido_grava_completed_at(sessao) -> None:
+    ticket = ticket_service.criar_ticket(sessao, TicketCriar(title="Concluir"))
+    concluido = kanban_service.coluna_final(sessao)
+    assert ticket.completed_at is None
+
+    ticket_service.mover_ticket(sessao, ticket.id, coluna_id=concluido.id)
+
+    assert ticket.completed_at is not None
+
+
+def test_sair_de_concluido_limpa_completed_at(sessao) -> None:
+    ticket = ticket_service.criar_ticket(sessao, TicketCriar(title="Reabrir"))
+    concluido = kanban_service.coluna_final(sessao)
+    andamento = _coluna(sessao, "Em andamento")
+
+    ticket_service.mover_ticket(sessao, ticket.id, coluna_id=concluido.id)
+    assert ticket.completed_at is not None
+
+    # Reabrir: tirar de Concluído apaga a data de conclusão.
+    ticket_service.mover_ticket(sessao, ticket.id, coluna_id=andamento.id)
+    assert ticket.completed_at is None
+
+
+def test_reordenar_dentro_de_concluido_mantem_completed_at(sessao) -> None:
+    concluido = kanban_service.coluna_final(sessao)
+    a = ticket_service.criar_ticket(sessao, TicketCriar(title="A"))
+    b = ticket_service.criar_ticket(sessao, TicketCriar(title="B"))
+    ticket_service.mover_ticket(sessao, a.id, coluna_id=concluido.id)
+    ticket_service.mover_ticket(sessao, b.id, coluna_id=concluido.id)
+    marca = a.completed_at
+    assert marca is not None
+
+    # Reordenar na mesma coluna não é troca de status: a conclusão permanece.
+    ticket_service.mover_ticket(sessao, a.id, coluna_id=concluido.id, posicao=1)
+
+    assert a.completed_at == marca
+
+
 def test_excluir_e_soft_delete(sessao) -> None:
     ticket = ticket_service.criar_ticket(sessao, TicketCriar(title="Excluir"))
 
