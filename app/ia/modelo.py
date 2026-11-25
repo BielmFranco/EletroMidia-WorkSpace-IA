@@ -78,8 +78,17 @@ class GeminiModelo:
             # Falha fechada: sem chave, nada sai da máquina.
             raise ConfiguracaoInvalida("Assistente sem chave de API configurada.")
 
-        from google import genai
-        from google.genai import errors, types
+        try:
+            from google import genai
+            from google.genai import errors, types
+        except ModuleNotFoundError as erro:
+            # O build `--sem-ia` não embute o google-genai. Sem esta mensagem o
+            # usuário via "o assistente não respondeu agora, tente de novo" e
+            # tentaria para sempre: o pacote não vai aparecer na próxima.
+            raise ConfiguracaoInvalida(
+                "Esta versão do aplicativo foi instalada sem o assistente. "
+                "Use a versão completa para conversar com o Gemini."
+            ) from erro
 
         contents = []
         for item in historico:
