@@ -33,12 +33,14 @@ from app.database import models
 from app.database.models import Prioridade, Ticket
 from app.importacao import leitor, presets
 from app.importacao.leitor import TabelaPlanilha
+from app.schemas.backup import PedidoRestauracao
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao
 from app.schemas.ticket import TicketCriar, TicketEditar, TicketMover
 from app.ia.modelo import GeminiModelo
 from app.schemas.ia import MensagemEntrada
 from app.services import (
     analytics_service,
+    backup_service,
     dashboard_service,
     ia_service,
     importacao_service,
@@ -370,6 +372,51 @@ def criar_app(
         """Métricas de tempo: lead time, conclusões por dia e taxa de conclusão."""
         with fabrica_sessao() as sessao:
             return analytics_service.resumo(sessao)
+
+    # --- Backup ------------------------------------------------------------
+
+    @api.get("/backups")
+    async def backups() -> dict:
+        """Cópias de segurança existentes, da mais nova para a mais antiga."""
+        return {
+            "pasta": str(config.caminhos.backups),
+            "itens": backup_service.listar(config),
+        }
+
+    @api.post("/backups", status_code=status.HTTP_201_CREATED)
+    async def backup_agora() -> dict:
+        """Faz uma cópia do banco agora. É o clique de 'fazer backup'."""
+        try:
+            caminho = backup_service.criar(config)
+        except RecursoNaoEncontrado as erro:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+            ) from erro
+        except ConfiguracaoInvalida as erro:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(erro)
+            ) from erro
+        return {"nome": caminho.name, "bytes": caminho.stat().st_size}
+
+    @api.post("/backups/restaurar")
+    async def restaurar_backup(pedido: PedidoRestauracao) -> dict:
+        """Troca o banco atual pelo conteúdo de uma cópia.
+
+        O estado atual vira uma cópia antes da troca, então restaurar a cópia
+        errada ainda tem volta.
+        """
+        try:
+            return backup_service.restaurar(
+                config, pedido.nome, engine=fabrica_sessao.kw.get("bind")
+            )
+        except RecursoNaoEncontrado as erro:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+            ) from erro
+        except ConfiguracaoInvalida as erro:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(erro)
+            ) from erro
 
     # --- Assistente de IA ---------------------------------------------------
 

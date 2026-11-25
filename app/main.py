@@ -18,6 +18,7 @@ from app.core import config as config_mod
 from app.core import logging as log_mod
 from app.core.exceptions import AIDMError
 from app.database.migracao import preparar_banco
+from app.services import backup_service
 from app.servidor import HOST, ServidorLocal
 
 log = logging.getLogger(__name__)
@@ -56,6 +57,16 @@ def main(argv: list[str] | None = None) -> int:
         log.info("IA desligada: nenhum dado sai desta máquina.")
 
     token = seguranca.gerar_token()
+
+    # Backup antes da migração, de propósito: se uma migração der errado, a
+    # cópia do estado anterior já existe. Proteção não é requisito — falhar
+    # aqui não pode impedir o app de abrir, só fica registrado no log.
+    try:
+        copia = backup_service.automatico(config)
+        if copia is not None:
+            log.info("Backup de rotina: %s", copia.name)
+    except Exception:
+        log.exception("Falha no backup de rotina; o app segue sem ele")
 
     try:
         # Migra o banco e semeia as colunas antes de a interface subir, para

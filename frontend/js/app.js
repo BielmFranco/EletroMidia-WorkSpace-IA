@@ -58,6 +58,7 @@ function mostrarView(nome) {
   if (nome === "kanban") carregarKanban();
   if (nome === "dashboard") carregarDashboard();
   if (nome === "analytics") carregarAnalytics();
+  if (nome === "configuracoes") carregarBackups();
   if (nome === "assistente") carregarAssistente();
 }
 
@@ -830,6 +831,128 @@ async function carregarAnalytics() {
   }
 }
 
+// ---------- Cópias de segurança ----------
+
+/** Nome do arquivo cuja restauração está aguardando o segundo clique. */
+let confirmandoRestauro = null;
+
+function tamanhoLegivel(bytes) {
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function dataLegivel(iso) {
+  if (!iso) return "data desconhecida";
+  const data = new Date(iso);
+  return Number.isNaN(data.getTime()) ? "data desconhecida" : data.toLocaleString("pt-BR");
+}
+
+function montarItemBackup(item) {
+  const li = document.createElement("li");
+  li.className = "bkp-item";
+
+  const texto = document.createElement("div");
+  texto.className = "bkp-texto";
+  const quando = document.createElement("strong");
+  quando.textContent = dataLegivel(item.criado_em);
+  const detalhe = document.createElement("span");
+  detalhe.textContent = `${tamanhoLegivel(item.bytes)} · ${item.nome}`;
+  texto.append(quando, detalhe);
+
+  const botao = document.createElement("button");
+  botao.type = "button";
+  botao.className = "botao botao-perigo";
+  botao.textContent = "Restaurar";
+  // Dois cliques, como o excluir do card: restaurar descarta o estado atual.
+  botao.addEventListener("click", () => cliqueRestaurar(item.nome, botao));
+
+  li.append(texto, botao);
+  return li;
+}
+
+function resetRestauro() {
+  confirmandoRestauro = null;
+  for (const botao of document.querySelectorAll("#bkp-lista .botao-perigo")) {
+    botao.textContent = "Restaurar";
+    botao.classList.remove("confirmando");
+  }
+}
+
+async function cliqueRestaurar(nome, botao) {
+  if (confirmandoRestauro !== nome) {
+    resetRestauro();
+    confirmandoRestauro = nome;
+    botao.textContent = "Confirmar: substitui os dados atuais";
+    botao.classList.add("confirmando");
+    return;
+  }
+  botao.disabled = true;
+  try {
+    const dados = await api("/backups/restaurar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nome }),
+    });
+    el("bkp-erro").hidden = true;
+    el("bkp-ok").textContent =
+      `Restaurado de ${dados.restaurado}. O estado anterior foi guardado em ${dados.copia_anterior}.`;
+    el("bkp-ok").hidden = false;
+    await carregarBackups();
+    // A tela ainda mostra os dados antigos: recarrega o quadro e o resumo do
+    // banco, senão o "N colunas no quadro" fica mentindo até o próximo F5.
+    carregarKanban();
+    carregarSaude();
+  } catch (erro) {
+    el("bkp-erro").textContent = `Não foi possível restaurar: ${erro.message}`;
+    el("bkp-erro").hidden = false;
+  } finally {
+    botao.disabled = false;
+    resetRestauro();
+  }
+}
+
+async function carregarBackups() {
+  const lista = el("bkp-lista");
+  try {
+    const dados = await api("/backups");
+    el("bkp-pasta").textContent = `Guardadas em ${dados.pasta}`;
+    el("bkp-erro").hidden = true;
+    lista.textContent = "";
+    if (dados.itens.length === 0) {
+      const vazio = document.createElement("li");
+      vazio.className = "bkp-vazio";
+      vazio.textContent = "Nenhuma cópia ainda. A primeira sai na próxima abertura do app.";
+      lista.append(vazio);
+      return;
+    }
+    for (const item of dados.itens) lista.append(montarItemBackup(item));
+  } catch (erro) {
+    el("bkp-erro").textContent = `Falha ao listar as cópias: ${erro.message}`;
+    el("bkp-erro").hidden = false;
+  }
+}
+
+async function backupAgora() {
+  const botao = el("bkp-agora");
+  botao.disabled = true;
+  try {
+    const dados = await api("/backups", { method: "POST" });
+    el("bkp-erro").hidden = true;
+    el("bkp-ok").textContent = `Cópia criada: ${dados.nome} (${tamanhoLegivel(dados.bytes)}).`;
+    el("bkp-ok").hidden = false;
+    await carregarBackups();
+  } catch (erro) {
+    el("bkp-erro").textContent = `Não foi possível fazer o backup: ${erro.message}`;
+    el("bkp-erro").hidden = false;
+  } finally {
+    botao.disabled = false;
+  }
+}
+
+function ligarBackups() {
+  el("bkp-agora")?.addEventListener("click", backupAgora);
+}
+
 // ---------- Assistente de IA ----------
 
 let iaConversa = null; // id da conversa atual
@@ -1061,5 +1184,6 @@ ligarImportacao();
 ligarNovoCard();
 ligarFiltros();
 ligarAssistente();
+ligarBackups();
 carregarSaude();
 carregarDashboard(); // Dashboard é a aba inicial.
