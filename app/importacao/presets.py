@@ -55,6 +55,16 @@ STATUS_OBRAS = Preset(
         "category": "estado",
         "assignee": "manutencaodoselevadores",
         "priority": "prazoemdias",
+        # Quem executa e quando. O relatório traz as datas com hora
+        # ("08/05/2025 12:11"); o normalizador descarta a hora.
+        "installer": "instalador",
+        "start_date": "inicioinstalacao",
+        "end_date": "fiminstalacao",
+        # "Status" do relatório não casa com nenhuma coluna do quadro
+        # ("Instalação Agendada", "Aguardando Entrega de Material"). Mapear
+        # aqui faz a tela montar o de/para em vez de jogar tudo no Backlog em
+        # silêncio; o usuário escolhe o destino de cada situação uma vez.
+        "status": "status",
     },
     detectar=("nobra", "ponto", "estado", "manutencaodoselevadores"),
     # "Prazo em Dias" é situação, não data: vira a urgência do card.

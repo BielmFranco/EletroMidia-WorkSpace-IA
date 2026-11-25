@@ -157,8 +157,23 @@ class Ticket(Base):
         _enum(Prioridade), default=Prioridade.MEDIA, nullable=False
     )
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # A empresa de elevadores responsável pela obra (OTIS, VITALTEC...). Na tela
+    # aparece como "Empresa"; o nome da coluna ficou do tempo em que o campo
+    # ainda não tinha dono definido.
     assignee: Mapped[str | None] = mapped_column(String(160), nullable=True)
     category: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+    # Quem executa o serviço, e a torre ou bloco dentro do empreendimento.
+    # Instalador é pessoa; `assignee` é empresa. São eixos diferentes de
+    # consulta, e juntá-los inviabilizaria a agenda.
+    installer: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    tower: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+    # Período do serviço: os dias em que a equipe está na obra. Nada a ver com
+    # `due_date`, que é prazo de contrato. Uma obra ocupa TODOS os dias entre
+    # as duas datas — é por isso que são duas colunas e não uma.
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     # Rastreabilidade da importação de origem.
     source_import_id: Mapped[int | None] = mapped_column(

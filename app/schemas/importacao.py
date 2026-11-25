@@ -25,6 +25,12 @@ class MapeamentoColunas(BaseModel):
     assignee: str | None = None
     category: str | None = None
     external_id: str | None = None
+    installer: str | None = None
+    tower: str | None = None
+    # Período em que a equipe está na obra. Uma coluna só também serve: o
+    # schema do ticket completa a outra ponta e o serviço vira de um dia.
+    start_date: str | None = None
+    end_date: str | None = None
     # Coluna da planilha que diz em que etapa a demanda está. Define a coluna do
     # Kanban onde o card nasce; sem ela, todo card nasce na primeira.
     status: str | None = None
@@ -52,6 +58,10 @@ class MapeamentoColunas(BaseModel):
         "category",
         "external_id",
         "status",
+        "installer",
+        "tower",
+        "start_date",
+        "end_date",
     )
     @classmethod
     def _opcionais(cls, valor: str | None) -> str | None:
@@ -71,6 +81,10 @@ class MapeamentoColunas(BaseModel):
             self.category,
             self.external_id,
             self.status,
+            self.installer,
+            self.tower,
+            self.start_date,
+            self.end_date,
         )
         vistos: list[str] = []
         for coluna in campos:

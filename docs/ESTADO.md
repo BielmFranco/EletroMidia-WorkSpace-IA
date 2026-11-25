@@ -39,6 +39,9 @@ Três regras que decidem quase toda discussão de escopo:
 | Assistente Gemini (só consulta) | funciona com chave pessoal | testado ponta a ponta |
 | Cópia de segurança automática + restaurar | **novo em 25/11** | verificado na tela |
 | Lixeira: card excluído volta ou some de vez | **novo em 25/11** | verificado na tela |
+| Instalador, torre e período do serviço | **novo em 25/11** | relatório real importado |
+| Filtros do quadro (6 eixos, combinam) | **novo em 25/11** | verificado na tela |
+| Agenda do instalador | **novo em 25/11** | verificado na tela |
 | Instalador Windows sem admin | funcionando | instalado em PC corporativo limpo |
 
 ### O que entrou hoje (Pacote A)
@@ -78,6 +81,15 @@ Ordenado por quanto protege ou destrava, não por dificuldade.
 mão e a planilha vem diferente, quem ganha? Sugestão: a planilha ganha nos
 campos que ela controla (situação, prazo), e o que foi escrito no app (descrição,
 responsável trocado à mão) fica. Decidir isso é seu, não meu.
+
+### Pendência de produto aberta em 25/11
+
+O preset do relatório **Status Obras** mapeia a categoria do card para a coluna
+**"Estado"** da planilha, que nesse relatório é a **UF**: os cards importados
+ficam com a categoria "PE" ou "PR". O dado que descreve o tipo de edificação
+está na coluna **"Ambiente"** ("Edifícios Residenciais", "Edifícios
+Comerciais"). Trocar o mapeamento é uma linha em `app/importacao/presets.py`,
+mas é decisão do usuário — por isso ficou como está.
 
 ### Bloco C — arestas conhecidas
 

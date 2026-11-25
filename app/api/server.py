@@ -11,6 +11,7 @@ import base64
 import binascii
 import logging
 import sys
+from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, status
@@ -39,6 +40,7 @@ from app.schemas.ticket import TicketCriar, TicketEditar, TicketMover
 from app.ia.modelo import GeminiModelo
 from app.schemas.ia import MensagemEntrada
 from app.services import (
+    agenda_service,
     analytics_service,
     backup_service,
     dashboard_service,
@@ -264,6 +266,12 @@ def criar_app(
             "due_date": ticket.due_date.isoformat() if ticket.due_date else None,
             "assignee": ticket.assignee,
             "category": ticket.category,
+            "installer": ticket.installer,
+            "tower": ticket.tower,
+            "start_date": (
+                ticket.start_date.isoformat() if ticket.start_date else None
+            ),
+            "end_date": ticket.end_date.isoformat() if ticket.end_date else None,
             "external_id": ticket.external_id,
             "position": ticket.position,
             "status_id": ticket.status_id,
@@ -274,8 +282,34 @@ def criar_app(
     # importação) trava o navegador e deixa cada recarga cara.
     LIMITE_CARDS = 200
 
-    def _filtros_busca(busca: str | None, prioridade: str | None) -> list:
-        """Condições de filtro comuns a todas as colunas (texto e prioridade)."""
+    def _data_filtro(valor: str | None, campo: str) -> date | None:
+        """Converte uma data vinda da query string. Formato errado é 400."""
+        if not valor:
+            return None
+        try:
+            return date.fromisoformat(valor)
+        except ValueError as erro:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Data inválida em {campo}: {valor!r}. Use aaaa-mm-dd.",
+            ) from erro
+
+    def _filtros_busca(
+        busca: str | None,
+        prioridade: str | None,
+        *,
+        instalador: str | None = None,
+        empresa: str | None = None,
+        categoria: str | None = None,
+        torre: str | None = None,
+        de: str | None = None,
+        ate: str | None = None,
+    ) -> list:
+        """Condições de filtro comuns a todas as colunas.
+
+        Tudo roda no banco: a rota devolve no máximo LIMITE_CARDS por coluna,
+        então filtrar no navegador acharia só dentro do que já veio.
+        """
         extras = []
         if busca and busca.strip():
             termo = f"%{busca.strip()}%"
@@ -293,11 +327,40 @@ def criar_app(
                 extras.append(Ticket.priority == Prioridade(prioridade))
             except ValueError:
                 pass  # valor inválido: ignora o filtro de prioridade
+
+        # Igualdade exata: os valores vêm dos selects, que são montados a
+        # partir do próprio banco em GET /api/filtros.
+        for valor, coluna in (
+            (instalador, Ticket.installer),
+            (empresa, Ticket.assignee),
+            (categoria, Ticket.category),
+            (torre, Ticket.tower),
+        ):
+            if valor and valor.strip():
+                extras.append(coluna == valor.strip())
+
+        # Período por interseção: uma obra de 16/11 a 27/11 aparece numa
+        # consulta do dia 20. `start_date BETWEEN de AND ate` deixaria de fora
+        # justamente os serviços longos. Card sem data fica fora do resultado
+        # quando há filtro de período — ele não acontece em dia nenhum.
+        inicio = _data_filtro(de, "de")
+        fim = _data_filtro(ate, "ate")
+        if inicio is not None:
+            extras.append(Ticket.end_date >= inicio)
+        if fim is not None:
+            extras.append(Ticket.start_date <= fim)
         return extras
 
     @api.get("/kanban")
     async def kanban(
-        busca: str | None = None, prioridade: str | None = None
+        busca: str | None = None,
+        prioridade: str | None = None,
+        instalador: str | None = None,
+        empresa: str | None = None,
+        categoria: str | None = None,
+        torre: str | None = None,
+        de: str | None = None,
+        ate: str | None = None,
     ) -> dict:
         """Colunas com a contagem real e os primeiros cards, aplicando o filtro.
 
@@ -305,7 +368,16 @@ def criar_app(
         `prioridade` restringe à prioridade dada. O filtro roda no banco, então
         acha cards mesmo além dos que a coluna mostra.
         """
-        extras = _filtros_busca(busca, prioridade)
+        extras = _filtros_busca(
+            busca,
+            prioridade,
+            instalador=instalador,
+            empresa=empresa,
+            categoria=categoria,
+            torre=torre,
+            de=de,
+            ate=ate,
+        )
         with fabrica_sessao() as sessao:
             colunas = kanban_service.listar_colunas(sessao)
             resultado = []
@@ -330,6 +402,63 @@ def criar_app(
                     }
                 )
             return {"colunas": resultado}
+
+    @api.get("/filtros")
+    async def filtros() -> dict:
+        """Valores que existem no banco para montar os selects do quadro.
+
+        Lista fixa seria dado inventado: instalador que nunca foi importado não
+        pode aparecer como opção. Select sem valor nenhum a tela esconde.
+        """
+        with fabrica_sessao() as sessao:
+
+            def distintos(coluna) -> list[str]:
+                consulta = (
+                    select(coluna)
+                    .where(
+                        Ticket.excluido_em.is_(None),
+                        coluna.is_not(None),
+                        coluna != "",
+                    )
+                    .distinct()
+                    .order_by(coluna)
+                )
+                return list(sessao.scalars(consulta))
+
+            return {
+                "instaladores": distintos(Ticket.installer),
+                "empresas": distintos(Ticket.assignee),
+                "categorias": distintos(Ticket.category),
+                "torres": distintos(Ticket.tower),
+            }
+
+    # --- Agenda do instalador -----------------------------------------------
+
+    @api.get("/agenda/instaladores")
+    async def agenda_instaladores() -> dict:
+        """Instaladores com obra registrada, do que tem mais para o que tem menos."""
+        with fabrica_sessao() as sessao:
+            return {"itens": agenda_service.instaladores(sessao)}
+
+    @api.get("/agenda")
+    async def agenda(
+        instalador: str,
+        de: str | None = None,
+        ate: str | None = None,
+    ) -> dict:
+        """Dia a dia do instalador: em quais dias há obra registrada e em quais não."""
+        with fabrica_sessao() as sessao:
+            try:
+                return agenda_service.agenda(
+                    sessao,
+                    instalador=instalador,
+                    de=_data_filtro(de, "de"),
+                    ate=_data_filtro(ate, "ate"),
+                )
+            except DadosInvalidos as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
+                ) from erro
 
     @api.post("/tickets", status_code=status.HTTP_201_CREATED)
     async def criar(dados: TicketCriar) -> dict:

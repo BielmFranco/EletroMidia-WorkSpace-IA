@@ -12,6 +12,7 @@ const TITULOS = {
   analytics: "Analytics",
   assistente: "Assistente",
   lixeira: "Lixeira",
+  agenda: "Agenda",
   configuracoes: "Configurações",
 };
 
@@ -56,7 +57,12 @@ function mostrarView(nome) {
   }
   document.getElementById("titulo-view").textContent = TITULOS[nome] ?? nome;
   // Recarrega ao abrir a aba, para refletir dados recentes.
-  if (nome === "kanban") carregarKanban();
+  if (nome === "kanban") {
+    // As opções mudam a cada importação: relê ao abrir a aba.
+    carregarOpcoesFiltro();
+    carregarKanban();
+  }
+  if (nome === "agenda") carregarInstaladores();
   if (nome === "dashboard") carregarDashboard();
   if (nome === "analytics") carregarAnalytics();
   // O aviso verde é o resultado da última ação, não um estado da tela: reabrir
@@ -124,6 +130,10 @@ const CAMPOS_IMPORTACAO = [
   { chave: "status", rotulo: "Situação (define a coluna)", palavras: ["status", "situacao", "etapa", "fase", "andamento"] },
   { chave: "description", rotulo: "Descrição", palavras: ["descricao", "description", "detalhe", "obs"] },
   { chave: "external_id", rotulo: "ID externo (dedup)", palavras: ["id", "ext", "external", "codigo", "chave"] },
+  { chave: "installer", rotulo: "Instalador", palavras: ["instalador", "tecnico", "montador", "executante", "equipe"] },
+  { chave: "tower", rotulo: "Torre / bloco", palavras: ["torre", "bloco"] },
+  { chave: "start_date", rotulo: "Início do serviço", palavras: ["inicio", "agenda", "agendamento", "programacao", "visita"] },
+  { chave: "end_date", rotulo: "Fim do serviço", palavras: ["fim", "termino", "conclusao", "entrega"] },
 ];
 
 const arquivo = { nome: null, conteudo_b64: null, cabecalhos: [] };
@@ -465,6 +475,18 @@ function ligarImportacao() {
 
 // ---------- Kanban ----------
 
+/** "2026-11-16" vira "16/11/2026". */
+function diaMes(iso) {
+  return iso ? iso.split("-").reverse().join("/") : "";
+}
+
+/** Período do serviço: um dia só mostra uma data; vários mostram o intervalo. */
+function textoPeriodo(inicio, fim) {
+  if (!inicio) return "";
+  if (!fim || fim === inicio) return diaMes(inicio);
+  return `${diaMes(inicio)} a ${diaMes(fim)}`;
+}
+
 // Rótulo curto de cada prioridade no card.
 const ROTULO_PRIO = {
   critica: "Crítica",
@@ -503,10 +525,24 @@ function montarCard(ticket) {
     resp.textContent = ticket.assignee;
     meta.append(resp);
   }
+  if (ticket.installer) {
+    const inst = document.createElement("span");
+    inst.className = "card-inst";
+    inst.textContent = ticket.installer;
+    meta.append(inst);
+  }
+  if (ticket.start_date) {
+    const periodo = document.createElement("span");
+    periodo.className = "card-periodo";
+    periodo.textContent = textoPeriodo(ticket.start_date, ticket.end_date);
+    periodo.title = "Período do serviço";
+    meta.append(periodo);
+  }
   if (ticket.due_date) {
     const prazo = document.createElement("span");
     prazo.className = "card-prazo";
-    prazo.textContent = ticket.due_date.split("-").reverse().join("/");
+    prazo.textContent = `Prazo ${diaMes(ticket.due_date)}`;
+    prazo.title = "Prazo de contrato";
     meta.append(prazo);
   }
   if (ticket.category) {
@@ -632,24 +668,97 @@ function renderQuadro(colunas) {
   for (const coluna of colunas) quadro.append(montarColuna(coluna));
 }
 
-/** Monta a query string do filtro (busca + prioridade) a partir dos campos. */
+// Campo da tela -> parâmetro da rota. O filtro inteiro roda no servidor: a
+// rota devolve no máximo 200 cards por coluna, então filtrar no navegador
+// acharia só dentro do que já veio.
+const FILTROS_KANBAN = [
+  ["kanban-busca", "busca"],
+  ["kanban-prioridade", "prioridade"],
+  ["kanban-instalador", "instalador"],
+  ["kanban-empresa", "empresa"],
+  ["kanban-categoria", "categoria"],
+  ["kanban-torre", "torre"],
+  ["kanban-de", "de"],
+  ["kanban-ate", "ate"],
+];
+
+/** Monta a query string a partir de todos os campos de filtro preenchidos. */
 function paramsFiltro() {
   const p = new URLSearchParams();
-  const busca = el("kanban-busca")?.value.trim();
-  const prioridade = el("kanban-prioridade")?.value;
-  if (busca) p.set("busca", busca);
-  if (prioridade) p.set("prioridade", prioridade);
+  for (const [id, parametro] of FILTROS_KANBAN) {
+    const valor = el(id)?.value.trim();
+    if (valor) p.set(parametro, valor);
+  }
   const q = p.toString();
   return q ? `?${q}` : "";
 }
 
+/** Há algum filtro preenchido? Decide o "Limpar filtros" e a contagem. */
+function algumFiltroAtivo() {
+  return FILTROS_KANBAN.some(([id]) => el(id)?.value.trim());
+}
+
+function limparFiltros() {
+  for (const [id] of FILTROS_KANBAN) {
+    const campo = el(id);
+    if (campo) campo.value = "";
+  }
+  carregarKanban();
+}
+
+/** Enche um select com os valores que existem no banco. Vazio fica escondido. */
+function encherSelect(id, rotulo, valores) {
+  const select = el(id);
+  if (!select) return;
+  const anterior = select.value;
+  select.textContent = "";
+  const vazio = document.createElement("option");
+  vazio.value = "";
+  vazio.textContent = rotulo;
+  select.append(vazio);
+  for (const valor of valores) {
+    const opcao = document.createElement("option");
+    opcao.value = valor;
+    opcao.textContent = valor;
+    select.append(opcao);
+  }
+  // Select sem opção nenhuma é botão sem ação: não entra na tela.
+  select.hidden = valores.length === 0;
+  if (valores.includes(anterior)) select.value = anterior;
+}
+
+async function carregarOpcoesFiltro() {
+  let dados;
+  try {
+    dados = await api("/filtros");
+  } catch {
+    return; // sem opções a barra segue com busca e prioridade
+  }
+  encherSelect("kanban-instalador", "Todos os instaladores", dados.instaladores);
+  encherSelect("kanban-empresa", "Todas as empresas", dados.empresas);
+  encherSelect("kanban-categoria", "Todas as categorias", dados.categorias);
+  encherSelect("kanban-torre", "Todas as torres", dados.torres);
+}
+
+let pedidoKanban = 0;
+
 async function carregarKanban() {
+  const meu = ++pedidoKanban;
   try {
     const dados = await api(`/kanban${paramsFiltro()}`);
+    if (meu !== pedidoKanban) return; // filtro mudou enquanto isto vinha
     colunasKanban = dados.colunas;
     renderQuadro(dados.colunas);
     el("kanban-erro").hidden = true;
+
+    const ativo = algumFiltroAtivo();
+    el("kanban-limpar").hidden = !ativo;
+    const achados = el("kanban-achados");
+    const total = dados.colunas.reduce((soma, c) => soma + c.total, 0);
+    achados.textContent = `${total} card(s) no filtro`;
+    achados.hidden = !ativo;
   } catch (erro) {
+    if (meu !== pedidoKanban) return;
     el("kanban-erro").textContent = `Falha ao carregar o quadro: ${erro.message}`;
     el("kanban-erro").hidden = false;
   }
@@ -662,7 +771,11 @@ function ligarFiltros() {
     clearTimeout(timerBusca);
     timerBusca = setTimeout(carregarKanban, 250);
   });
-  el("kanban-prioridade")?.addEventListener("change", carregarKanban);
+  for (const [id] of FILTROS_KANBAN) {
+    if (id === "kanban-busca") continue; // já tem o debounce acima
+    el(id)?.addEventListener("change", carregarKanban);
+  }
+  el("kanban-limpar")?.addEventListener("click", limparFiltros);
 }
 
 // ---------- Novo card (criação manual) ----------
@@ -1466,6 +1579,153 @@ function ligarLixeira() {
   el("lix-esvaziar")?.addEventListener("click", cliqueEsvaziar);
 }
 
+// ---------- Agenda do instalador ----------
+// Responde "em quais dias existe obra registrada", e nunca "em quais dias ele
+// está livre": o sistema não conhece férias, folga, feriado nem serviço
+// combinado fora da planilha. Uma obra ocupa todos os dias do seu período.
+
+const DIAS_SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+
+/** Data ISO para "seg 16/11", sem passar por fuso horário. */
+function rotuloDia(iso) {
+  const [ano, mes, dia] = iso.split("-").map(Number);
+  const d = new Date(ano, mes - 1, dia);
+  return `${DIAS_SEMANA[d.getDay()]} ${String(dia).padStart(2, "0")}/${String(mes).padStart(2, "0")}`;
+}
+
+function isoHoje(somaDias = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + somaDias);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+async function carregarInstaladores() {
+  const select = el("agenda-instalador");
+  if (!select) return;
+  if (!el("agenda-de").value) {
+    el("agenda-de").value = isoHoje();
+    el("agenda-ate").value = isoHoje(29);
+  }
+
+  let dados;
+  try {
+    dados = await api("/agenda/instaladores");
+  } catch (erro) {
+    mostrarErroAgenda(`Não foi possível ler os instaladores: ${erro.message}`);
+    return;
+  }
+
+  const anterior = select.value;
+  select.textContent = "";
+  if (!dados.itens.length) {
+    const vazio = document.createElement("option");
+    vazio.value = "";
+    vazio.textContent = "Nenhum instalador importado ainda";
+    select.append(vazio);
+    el("agenda-dias").textContent = "";
+    el("agenda-resumo").textContent =
+      "Nenhuma obra tem instalador preenchido. Importe uma planilha com a coluna de instalador.";
+    el("agenda-resumo").hidden = false;
+    return;
+  }
+  for (const item of dados.itens) {
+    const opcao = document.createElement("option");
+    opcao.value = item.nome;
+    opcao.textContent = `${item.nome} (${item.obras})`;
+    select.append(opcao);
+  }
+  if (dados.itens.some((i) => i.nome === anterior)) select.value = anterior;
+  await carregarAgenda();
+}
+
+function mostrarErroAgenda(mensagem) {
+  el("agenda-erro").textContent = mensagem;
+  el("agenda-erro").hidden = false;
+}
+
+function montarDiaAgenda(dia) {
+  const li = document.createElement("li");
+  li.className = "agenda-dia";
+  if (dia.fim_de_semana) li.classList.add("fds");
+  if (!dia.obras.length) li.classList.add("vazio");
+
+  const data = document.createElement("span");
+  data.className = "agenda-data";
+  data.textContent = rotuloDia(dia.data);
+  li.append(data);
+
+  const obras = document.createElement("div");
+  obras.className = "agenda-obras";
+  if (!dia.obras.length) {
+    const nada = document.createElement("span");
+    nada.className = "agenda-sem";
+    // "Sem obra registrada", nunca "livre": ver o comentário no topo da seção.
+    nada.textContent = "sem obra registrada";
+    obras.append(nada);
+  } else {
+    for (const obra of dia.obras) {
+      const item = document.createElement("span");
+      item.className = "agenda-obra";
+      const torre = obra.tower ? ` — ${obra.tower}` : "";
+      item.textContent = `${obra.title}${torre}`;
+      item.title = `${textoPeriodo(obra.start_date, obra.end_date)}${obra.assignee ? ` · ${obra.assignee}` : ""}`;
+      obras.append(item);
+    }
+  }
+  li.append(obras);
+  return li;
+}
+
+// Trocar instalador e período em sequência dispara duas consultas. Se a
+// primeira responder depois da segunda, a tela mostra a lista antiga com o
+// resumo novo. O contador descarta tudo que não for a consulta mais recente.
+let pedidoAgenda = 0;
+
+async function carregarAgenda() {
+  const meu = ++pedidoAgenda;
+  const instalador = el("agenda-instalador")?.value;
+  const lista = el("agenda-dias");
+  el("agenda-erro").hidden = true;
+  if (!instalador) {
+    lista.textContent = "";
+    return;
+  }
+
+  const p = new URLSearchParams({ instalador });
+  if (el("agenda-de").value) p.set("de", el("agenda-de").value);
+  if (el("agenda-ate").value) p.set("ate", el("agenda-ate").value);
+
+  let dados;
+  try {
+    dados = await api(`/agenda?${p.toString()}`);
+  } catch (erro) {
+    if (meu === pedidoAgenda) mostrarErroAgenda(erro.message);
+    return;
+  }
+  if (meu !== pedidoAgenda) return; // chegou atrasada: outra já respondeu
+
+  lista.textContent = "";
+  for (const dia of dados.dias) lista.append(montarDiaAgenda(dia));
+
+  // O número de obras sem data é parte da resposta, não um detalhe: elas não
+  // caem em dia nenhum e fariam a agenda parecer mais vazia do que é.
+  const partes = [
+    `${dados.dias_com_obra} dia(s) com obra de ${dados.dias.length} no período`,
+    `${dados.obras_no_periodo} obra(s) no período`,
+  ];
+  if (dados.sem_data) {
+    partes.push(`${dados.sem_data} obra(s) deste instalador estão sem data e não aparecem aqui`);
+  }
+  el("agenda-resumo").textContent = partes.join(" · ");
+  el("agenda-resumo").hidden = false;
+}
+
+function ligarAgenda() {
+  el("agenda-instalador")?.addEventListener("change", carregarAgenda);
+  el("agenda-de")?.addEventListener("change", carregarAgenda);
+  el("agenda-ate")?.addEventListener("change", carregarAgenda);
+}
+
 ligarNavegacao();
 ligarImportacao();
 ligarNovoCard();
@@ -1473,5 +1733,6 @@ ligarFiltros();
 ligarAssistente();
 ligarBackups();
 ligarLixeira();
+ligarAgenda();
 carregarSaude();
 carregarDashboard(); // Dashboard é a aba inicial.
