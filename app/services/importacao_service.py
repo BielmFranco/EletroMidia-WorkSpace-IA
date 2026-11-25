@@ -153,6 +153,10 @@ def _campos_da_linha(
         campos["category"] = valor(mapa.category)
     if mapa.external_id:
         campos["external_id"] = valor(mapa.external_id)
+    if mapa.installer:
+        campos["installer"] = valor(mapa.installer)
+    if mapa.tower:
+        campos["tower"] = valor(mapa.tower)
 
     bruto_prioridade = valor(mapa.priority) if mapa.priority else None
     if bruto_prioridade is not None:
@@ -170,6 +174,12 @@ def _campos_da_linha(
     bruto_data = valor(mapa.due_date) if mapa.due_date else None
     if bruto_data is not None:
         campos["due_date"] = normalizacao.data(bruto_data)
+
+    # Período do serviço. Vazio não é erro: obra ainda não agendada.
+    for campo, coluna in (("start_date", mapa.start_date), ("end_date", mapa.end_date)):
+        bruto = valor(coluna) if coluna else None
+        if bruto:
+            campos[campo] = normalizacao.data(bruto)
 
     status_ignorado = None
     bruto_status = valor(mapa.status) if mapa.status else None

@@ -62,6 +62,13 @@
             </svg>
             <span>Assistente</span>
           </button>
+          <button class="nav-item" type="button" data-view="agenda">
+            <svg class="nav-icone" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="17" rx="2" />
+              <path d="M3 10h18M8 2v4M16 2v4" />
+            </svg>
+            <span>Agenda</span>
+          </button>
           <button class="nav-item" type="button" data-view="lixeira">
             <svg class="nav-icone" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 6h18" />
@@ -147,6 +154,24 @@
                 <option value="media">Média</option>
                 <option value="baixa">Baixa</option>
               </select>
+              <!-- Os selects abaixo são preenchidos com os valores que existem
+                   no banco; sem valor nenhum, a tela os esconde. -->
+              <select id="kanban-instalador" class="kanban-prioridade" hidden></select>
+              <select id="kanban-empresa" class="kanban-prioridade" hidden></select>
+              <select id="kanban-categoria" class="kanban-prioridade" hidden></select>
+              <select id="kanban-torre" class="kanban-prioridade" hidden></select>
+              <label class="kanban-data">
+                <span>De</span>
+                <input type="date" id="kanban-de" />
+              </label>
+              <label class="kanban-data">
+                <span>Até</span>
+                <input type="date" id="kanban-ate" />
+              </label>
+              <button class="botao" type="button" id="kanban-limpar" hidden>
+                Limpar filtros
+              </button>
+              <span class="kanban-achados" id="kanban-achados" hidden></span>
             </div>
             <button class="botao botao-primario" id="btn-novo-card" type="button">
               + Novo card
@@ -325,6 +350,34 @@
               O assistente só consulta — não altera nada. Com ele ligado, os dados
               usados na conversa vão para a API do Google.
             </p>
+          </div>
+        </section>
+
+        <section class="view" id="view-agenda" data-view="agenda" hidden>
+          <div class="cartao cartao-largo">
+            <h2>Agenda do instalador</h2>
+            <p class="nota">
+              Em quais dias do período existe obra registrada para o instalador.
+              O sistema não sabe de férias, folga, feriado ou serviço combinado
+              fora da planilha — por isso um dia sem obra aparece como
+              <strong>sem obra registrada</strong>, e não como livre.
+            </p>
+
+            <div class="agenda-controles">
+              <select id="agenda-instalador"></select>
+              <label class="kanban-data">
+                <span>De</span>
+                <input type="date" id="agenda-de" />
+              </label>
+              <label class="kanban-data">
+                <span>Até</span>
+                <input type="date" id="agenda-ate" />
+              </label>
+            </div>
+
+            <p class="imp-erro" id="agenda-erro" hidden></p>
+            <p class="nota" id="agenda-resumo" hidden></p>
+            <ul class="agenda-dias" id="agenda-dias"></ul>
           </div>
         </section>
 

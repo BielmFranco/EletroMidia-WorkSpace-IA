@@ -17,6 +17,18 @@ from app.database.models import Prioridade
 # antes porque é o que o usuário digita; o ISO entra para planilhas de sistema.
 _FORMATOS_DATA = ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d/%m/%y")
 
+# O relatório Status Obras traz as datas de instalação com hora
+# ("08/05/2025 12:11"). A hora não interessa ao sistema — a agenda é por dia —,
+# mas sem reconhecer o formato a linha inteira era recusada.
+_FORMATOS_DATA_HORA = (
+    "%d/%m/%Y %H:%M",
+    "%d/%m/%Y %H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%dT%H:%M",
+    "%Y-%m-%dT%H:%M:%S",
+)
+
 # Sinônimos aceitos para cada prioridade, já sem acento e em minúsculas.
 _PRIORIDADES = {
     "baixa": Prioridade.BAIXA,
@@ -74,9 +86,13 @@ def prioridade_derivada(texto: str, mapa: dict[str, str]) -> Prioridade | None:
 
 
 def data(texto: str) -> date:
-    """Texto para data. Tenta formato brasileiro e ISO; senão, recusa."""
+    """Texto para data. Aceita brasileiro, ISO e os dois com hora; senão, recusa.
+
+    A hora é descartada de propósito: o sistema raciocina por dia (a agenda do
+    instalador é um calendário, não uma linha do tempo de horários).
+    """
     bruto = texto.strip()
-    for formato in _FORMATOS_DATA:
+    for formato in (*_FORMATOS_DATA, *_FORMATOS_DATA_HORA):
         try:
             return datetime.strptime(bruto, formato).date()
         except ValueError:
