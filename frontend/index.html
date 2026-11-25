@@ -319,6 +319,26 @@
             </dl>
             <p class="nota" id="cfg-ia-nota"></p>
           </div>
+
+          <div class="cartao cartao-largo">
+            <h2>Cópias de segurança</h2>
+            <p class="nota">
+              O banco é copiado ao abrir o app, no máximo uma vez a cada 12
+              horas. As 10 cópias mais recentes ficam guardadas; as antigas são
+              descartadas.
+            </p>
+            <p class="nota" id="bkp-pasta"></p>
+            <p class="imp-erro" id="bkp-erro" hidden></p>
+            <p class="nota bkp-ok" id="bkp-ok" hidden></p>
+
+            <div class="bkp-acoes">
+              <button class="botao" type="button" id="bkp-agora">
+                Fazer backup agora
+              </button>
+            </div>
+
+            <ul class="bkp-lista" id="bkp-lista"></ul>
+          </div>
         </section>
       </main>
     </div>
