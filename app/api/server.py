@@ -371,6 +371,72 @@ def criar_app(
                 ) from erro
             return {"id": ticket.id, "excluido": True}
 
+    # --- Lixeira ------------------------------------------------------------
+    # Excluir um card nunca apagou a linha: só preenche `excluido_em`. Estas
+    # rotas são o que torna isso visível e reversível para o usuário.
+
+    def _lixeira_json(ticket: Ticket) -> dict:
+        """Card da lixeira: o de sempre, mais quando saiu e de onde saiu."""
+        return {
+            **_ticket_json(ticket),
+            "coluna": ticket.status.name,
+            "excluido_em": (
+                ticket.excluido_em.isoformat() if ticket.excluido_em else None
+            ),
+        }
+
+    @api.get("/lixeira")
+    async def lixeira() -> dict:
+        """Cards excluídos, do mais recente para o mais antigo."""
+        with fabrica_sessao() as sessao:
+            itens = ticket_service.listar_excluidos(sessao)
+            return {
+                "total": ticket_service.contar_excluidos(sessao),
+                "itens": [_lixeira_json(t) for t in itens],
+                "limite": ticket_service.LIMITE_LIXEIRA,
+            }
+
+    @api.post("/tickets/{ticket_id}/restaurar")
+    async def restaurar(ticket_id: int) -> dict:
+        """Devolve um card da lixeira ao quadro, no fim da coluna de origem."""
+        with fabrica_sessao() as sessao:
+            try:
+                ticket = ticket_service.restaurar_ticket(sessao, ticket_id)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            except OperacaoNaoPermitida as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=str(erro)
+                ) from erro
+            return _ticket_json(ticket)
+
+    @api.delete("/lixeira/{ticket_id}")
+    async def apagar_de_vez(ticket_id: int) -> dict:
+        """Apaga um card da lixeira em definitivo. Não tem volta."""
+        with fabrica_sessao() as sessao:
+            try:
+                ticket_service.excluir_definitivo(sessao, ticket_id)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            except OperacaoNaoPermitida as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=str(erro)
+                ) from erro
+            return {"id": ticket_id, "apagado": True}
+
+    @api.delete("/lixeira")
+    async def esvaziar() -> dict:
+        """Esvazia a lixeira. Apaga todos os cards excluídos, sem volta."""
+        with fabrica_sessao() as sessao:
+            apagados = ticket_service.esvaziar_lixeira(sessao)
+        if apagados:
+            log.warning("Lixeira esvaziada: %s card(s) apagados de vez", apagados)
+        return {"apagados": apagados}
+
     @api.post("/tickets/{ticket_id}/mover")
     async def mover(ticket_id: int, destino: TicketMover) -> dict:
         """Persiste um arrasto: move o ticket para a coluna e o índice dados."""

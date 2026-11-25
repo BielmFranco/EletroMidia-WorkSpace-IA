@@ -26,6 +26,7 @@ ACAO_CRIADO = "criado"
 ACAO_EDITADO = "editado"
 ACAO_MOVIDO = "movido"
 ACAO_EXCLUIDO = "excluido"
+ACAO_RESTAURADO = "restaurado"
 
 
 def _agora() -> datetime:
@@ -290,3 +291,105 @@ def excluir_ticket(
     _registrar(sessao, ticket, ACAO_EXCLUIDO, origem=origem)
     sessao.commit()
     return ticket
+
+
+# --- Lixeira ----------------------------------------------------------------
+# Excluir é soft delete desde a Fase 2: o ticket ganha `excluido_em` e some das
+# telas. O que faltava era poder ver e desfazer isso. Daqui para baixo mora essa
+# parte — e o único lugar do sistema que apaga uma linha de verdade.
+
+# Teto de itens devolvidos à tela, pelo mesmo motivo do quadro: uma lixeira com
+# milhares de cards não pode travar o navegador. A contagem total vem separada.
+LIMITE_LIXEIRA = 200
+
+
+def contar_excluidos(sessao: Session) -> int:
+    """Quantos tickets estão na lixeira."""
+    total = sessao.scalar(
+        select(func.count()).select_from(Ticket).where(Ticket.excluido_em.is_not(None))
+    )
+    return int(total or 0)
+
+
+def listar_excluidos(sessao: Session, *, limite: int = LIMITE_LIXEIRA) -> list[Ticket]:
+    """Tickets na lixeira, do excluído mais recentemente para o mais antigo."""
+    consulta = (
+        select(Ticket)
+        .where(Ticket.excluido_em.is_not(None))
+        .order_by(Ticket.excluido_em.desc(), Ticket.id.desc())
+        .limit(limite)
+    )
+    return list(sessao.scalars(consulta))
+
+
+def restaurar_ticket(
+    sessao: Session,
+    ticket_id: int,
+    *,
+    origem: OrigemAlteracao = OrigemAlteracao.MANUAL,
+) -> Ticket:
+    """Tira o ticket da lixeira e devolve ao quadro, no fim da coluna de origem.
+
+    A posição antiga não serve: enquanto o card estava fora, ela provavelmente
+    passou a ser de outro. O fim da coluna é o único lugar garantidamente livre.
+    """
+    ticket = obter_ticket(sessao, ticket_id, incluir_excluidos=True)
+    if ticket.excluido_em is None:
+        raise OperacaoNaoPermitida(f"Ticket {ticket_id} não está na lixeira.")
+
+    # O dedup da importação ignora o que está na lixeira, de propósito: um card
+    # excluído não pode travar a reimportação do relatório. O efeito colateral é
+    # que a demanda pode ter voltado por lá enquanto esta cópia esperava aqui —
+    # e restaurar agora deixaria dois cards com o mesmo Nº no quadro.
+    if ticket.external_id:
+        conflito = sessao.scalar(
+            select(Ticket.id)
+            .where(
+                Ticket.external_id == ticket.external_id,
+                Ticket.excluido_em.is_(None),
+                Ticket.id != ticket.id,
+            )
+            .limit(1)
+        )
+        if conflito is not None:
+            raise OperacaoNaoPermitida(
+                f"Já existe uma demanda com o Nº {ticket.external_id} no quadro "
+                f"(card {conflito}). Restaurar esta criaria duplicata."
+            )
+
+    ticket.excluido_em = None
+    ticket.position = _proxima_posicao(sessao, ticket.status_id)
+    _registrar(sessao, ticket, ACAO_RESTAURADO, origem=origem, novo=ticket.title)
+    sessao.commit()
+    return ticket
+
+
+def excluir_definitivo(sessao: Session, ticket_id: int) -> int:
+    """Apaga a linha de vez, com o histórico junto. Não tem volta.
+
+    Só vale para quem já está na lixeira: apagar direto do quadro tiraria do
+    usuário a chance de desfazer, que é a razão de a lixeira existir.
+    """
+    ticket = obter_ticket(sessao, ticket_id, incluir_excluidos=True)
+    if ticket.excluido_em is None:
+        raise OperacaoNaoPermitida(
+            f"Ticket {ticket_id} está no quadro; exclua-o antes de apagar de vez."
+        )
+    sessao.delete(ticket)  # o histórico vai junto pelo cascade do modelo
+    sessao.commit()
+    return ticket_id
+
+
+def esvaziar_lixeira(sessao: Session) -> int:
+    """Apaga de vez tudo que está na lixeira. Devolve quantos foram.
+
+    Apaga objeto a objeto, de propósito: um DELETE em conjunto não dispara o
+    cascade do ORM e deixaria o histórico órfão.
+    """
+    tickets = list(
+        sessao.scalars(select(Ticket).where(Ticket.excluido_em.is_not(None)))
+    )
+    for ticket in tickets:
+        sessao.delete(ticket)
+    sessao.commit()
+    return len(tickets)

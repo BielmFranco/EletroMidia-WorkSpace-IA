@@ -38,6 +38,7 @@ Três regras que decidem quase toda discussão de escopo:
 | Analytics (lead time, taxa de conclusão) | funcionando | verificado na tela |
 | Assistente Gemini (só consulta) | funciona com chave pessoal | testado ponta a ponta |
 | Cópia de segurança automática + restaurar | **novo em 25/11** | verificado na tela |
+| Lixeira: card excluído volta ou some de vez | **novo em 25/11** | verificado na tela |
 | Instalador Windows sem admin | funcionando | instalado em PC corporativo limpo |
 
 ### O que entrou hoje (Pacote A)
@@ -54,6 +55,10 @@ Três regras que decidem quase toda discussão de escopo:
   a linha: o card entra na primeira coluna e a prévia avisa quantos e quais.
 - `33f9bff` — README: a tabela de fases marcava como "a fazer" coisa entregue
   havia dias.
+- **Lixeira**. Excluir um card nunca apagou a linha — era soft delete desde a
+  Fase 2 —, mas não havia como ver nem desfazer. Agora há tela própria, com
+  restaurar (o card volta ao fim da coluna de onde saiu) e apagar de vez, o
+  único lugar do sistema que remove a linha do banco.
 
 ---
 
