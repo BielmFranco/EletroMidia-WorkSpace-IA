@@ -10,7 +10,7 @@ Regras que este módulo garante:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -31,6 +31,21 @@ ACAO_RESTAURADO = "restaurado"
 
 def _agora() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _instante(dia: date) -> datetime:
+    """Uma data da planilha vira instante em UTC, para comparar com o resto."""
+    return datetime.combine(dia, time(0, 0), tzinfo=timezone.utc)
+
+
+def _conclusao(fim_do_servico: date | None) -> datetime:
+    """Quando a demanda foi concluída.
+
+    Quando a planilha informa o fim do serviço, é essa a data — marcar o
+    instante da importação diria que tudo foi concluído no dia em que o arquivo
+    entrou, e o lead time de todas as obras importadas sairia zero.
+    """
+    return _instante(fim_do_servico) if fim_do_servico else _agora()
 
 
 def _registrar(
@@ -89,7 +104,7 @@ def criar_ticket(
         dados.status_id is not None
         and coluna.id == kanban_service.coluna_final(sessao).id
     ):
-        concluido_em = _agora()
+        concluido_em = _conclusao(dados.end_date)
 
     ticket = Ticket(
         title=dados.title,
@@ -101,6 +116,7 @@ def criar_ticket(
         category=dados.category,
         installer=dados.installer,
         tower=dados.tower,
+        state=dados.state,
         start_date=dados.start_date,
         end_date=dados.end_date,
         source_import_id=dados.source_import_id,
@@ -140,8 +156,14 @@ def editar_ticket(
     dados: TicketEditar,
     *,
     origem: OrigemAlteracao = OrigemAlteracao.MANUAL,
+    commit: bool = True,
 ) -> Ticket:
-    """Aplica só os campos enviados. Cada campo mudado vira uma linha de histórico."""
+    """Aplica só os campos enviados. Cada campo mudado vira uma linha de histórico.
+
+    `commit=False` deixa a transação aberta para o chamador, como em
+    `criar_ticket`: a reimportação atualiza muitos cards de uma vez e fecha
+    tudo num commit só.
+    """
     ticket = obter_ticket(sessao, ticket_id)
     mudancas = dados.model_dump(exclude_unset=True)
 
@@ -159,7 +181,8 @@ def editar_ticket(
             novo=f"{campo}={novo}",
         )
 
-    sessao.commit()
+    if commit:
+        sessao.commit()
     return ticket
 
 
@@ -224,6 +247,7 @@ def mover_ticket(
     coluna_id: int,
     posicao: int | None = None,
     origem: OrigemAlteracao = OrigemAlteracao.MANUAL,
+    commit: bool = True,
 ) -> Ticket:
     """Move o ticket para uma coluna e índice, renumerando as posições.
 
@@ -262,7 +286,7 @@ def mover_ticket(
         # dela a limpa. Métrica de tempo depende disso.
         final_id = kanban_service.coluna_final(sessao).id
         if coluna.id == final_id:
-            ticket.completed_at = _agora()
+            ticket.completed_at = _conclusao(ticket.end_date)
         elif antiga == final_id:
             ticket.completed_at = None
         _registrar(
@@ -274,7 +298,8 @@ def mover_ticket(
             novo=str(coluna.id),
         )
 
-    sessao.commit()
+    if commit:
+        sessao.commit()
     return ticket
 
 

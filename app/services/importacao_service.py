@@ -30,7 +30,7 @@ from app.database.models import OrigemAlteracao, StatusImportacao
 from app.importacao import normalizacao
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.importacao import MapeamentoColunas
-from app.schemas.ticket import TicketCriar
+from app.schemas.ticket import TicketCriar, TicketEditar
 from app.services import kanban_service, ticket_service
 
 # Quantos valores distintos de status a tela aceita mostrar para o usuário
@@ -47,6 +47,17 @@ class LinhaRejeitada:
     motivo: str
 
 
+@dataclass(frozen=True)
+class LinhaAtualizada:
+    """Uma linha que já existe no quadro e cujos dados mudaram na planilha."""
+
+    linha: int
+    ticket_id: int
+    titulo: str
+    campos: tuple[str, ...]
+    muda_coluna: bool
+
+
 @dataclass
 class PreviaImportacao:
     """O que aconteceria se o usuário confirmasse. Nenhuma escrita até aqui."""
@@ -54,6 +65,9 @@ class PreviaImportacao:
     validos: list[TicketCriar] = field(default_factory=list)
     rejeitados: list[LinhaRejeitada] = field(default_factory=list)
     duplicados: list[int] = field(default_factory=list)
+    # Linhas que já existem no quadro e trazem dado novo. Reimportar o
+    # relatório atualiza o card em vez de ignorá-lo.
+    atualizados: list[LinhaAtualizada] = field(default_factory=list)
     # Valores da coluna de status que não casaram com nenhuma coluna do quadro,
     # e quantas linhas trouxeram cada um. Essas linhas entram, mas na primeira
     # coluna — a tela avisa antes de o usuário confirmar.
@@ -61,24 +75,66 @@ class PreviaImportacao:
 
     @property
     def total(self) -> int:
-        return len(self.validos) + len(self.rejeitados) + len(self.duplicados)
+        return (
+            len(self.validos)
+            + len(self.rejeitados)
+            + len(self.duplicados)
+            + len(self.atualizados)
+        )
 
     def status(self) -> StatusImportacao:
-        """Classifica o resultado para registrar em `imports`."""
-        if not self.validos:
+        """Classifica o resultado para registrar em `imports`.
+
+        Uma rodada que só atualiza cards não é erro: é o caso normal de
+        reimportar o mesmo relatório depois que a obra andou.
+        """
+        if not self.validos and not self.atualizados:
             return StatusImportacao.ERRO
         if self.rejeitados or self.duplicados:
             return StatusImportacao.PARCIAL
         return StatusImportacao.CONCLUIDA
 
 
-def _externos_existentes(sessao: Session) -> set[str]:
-    """external_id de todos os tickets não excluídos. Base do dedup entre arquivos."""
-    consulta = select(models.Ticket.external_id).where(
+def _externos_existentes(sessao: Session) -> dict[str, models.Ticket]:
+    """Tickets vivos com identificador da planilha, indexados por ele.
+
+    É a base da reimportação: achar aqui significa que a demanda já está no
+    quadro, e o que vem da planilha atualiza o card em vez de criar outro.
+    """
+    consulta = select(models.Ticket).where(
         models.Ticket.external_id.is_not(None),
         models.Ticket.excluido_em.is_(None),
     )
-    return {valor for valor in sessao.scalars(consulta) if valor}
+    return {t.external_id: t for t in sessao.scalars(consulta) if t.external_id}
+
+
+# Campos que a planilha manda, quando mapeados. O que o usuário escreveu só no
+# app (uma descrição digitada à mão, por exemplo) fica intocado se a coluna
+# correspondente não estiver no mapeamento.
+CAMPOS_DA_PLANILHA = (
+    "title",
+    "description",
+    "priority",
+    "due_date",
+    "assignee",
+    "category",
+    "installer",
+    "tower",
+    "state",
+    "start_date",
+    "end_date",
+)
+
+
+def _diferencas(ticket: models.Ticket, dados: TicketCriar, mapeados: set[str]) -> tuple[str, ...]:
+    """Campos mapeados cujo valor da planilha difere do que está no card."""
+    mudou = []
+    for campo in CAMPOS_DA_PLANILHA:
+        if campo not in mapeados:
+            continue
+        if getattr(ticket, campo) != getattr(dados, campo):
+            mudou.append(campo)
+    return tuple(mudou)
 
 
 def _indices(tabela: TabelaPlanilha, mapa: MapeamentoColunas) -> dict[str, int]:
@@ -157,6 +213,8 @@ def _campos_da_linha(
         campos["installer"] = valor(mapa.installer)
     if mapa.tower:
         campos["tower"] = valor(mapa.tower)
+    if mapa.state:
+        campos["state"] = valor(mapa.state)
 
     bruto_prioridade = valor(mapa.priority) if mapa.priority else None
     if bruto_prioridade is not None:
@@ -243,9 +301,9 @@ def preparar(
             continue
 
         externo = campos.get("external_id")
-        if isinstance(externo, str) and (
-            externo in existentes or externo in vistos_no_arquivo
-        ):
+        # A mesma obra duas vezes no mesmo arquivo continua sendo duplicata:
+        # não dá para saber qual das duas linhas vale.
+        if isinstance(externo, str) and externo in vistos_no_arquivo:
             previa.duplicados.append(numero)
             continue
 
@@ -253,6 +311,29 @@ def preparar(
             ticket = TicketCriar(**campos)
         except ValidationError as erro:
             previa.rejeitados.append(LinhaRejeitada(numero, _motivo(erro)))
+            continue
+
+        existente = existentes.get(externo) if isinstance(externo, str) else None
+        if existente is not None:
+            mudou = _diferencas(existente, ticket, set(campos))
+            coluna_nova = (
+                ticket.status_id is not None
+                and ticket.status_id != existente.status_id
+            )
+            if mudou or coluna_nova:
+                previa.atualizados.append(
+                    LinhaAtualizada(
+                        linha=numero,
+                        ticket_id=existente.id,
+                        titulo=existente.title,
+                        campos=mudou,
+                        muda_coluna=coluna_nova,
+                    )
+                )
+            else:
+                # Já está igual: reimportar não tem o que fazer com esta linha.
+                previa.duplicados.append(numero)
+            vistos_no_arquivo.add(externo)
             continue
 
         previa.validos.append(ticket)
@@ -292,6 +373,7 @@ def executar(
     importacao = models.Importacao(
         filename=nome_arquivo,
         records_count=len(previa.validos),
+        updated_count=len(previa.atualizados),
         status=previa.status(),
     )
     sessao.add(importacao)
@@ -303,5 +385,45 @@ def executar(
             sessao, dados, origem=OrigemAlteracao.IMPORTACAO, commit=False
         )
 
+    _aplicar_atualizacoes(sessao, tabela, mapa, previa)
+
     sessao.commit()
     return importacao
+
+
+def _aplicar_atualizacoes(
+    sessao: Session,
+    tabela: TabelaPlanilha,
+    mapa: MapeamentoColunas,
+    previa: PreviaImportacao,
+) -> None:
+    """Grava no card existente o que mudou na planilha.
+
+    A planilha manda nos campos que ela traz; o que foi escrito só no app e não
+    está no mapeamento não é tocado. Mudança de coluna passa por `mover_ticket`
+    para a posição e a data de conclusão continuarem coerentes.
+    """
+    posicao = _indices(tabela, mapa)
+    destinos = _destinos(sessao) if mapa.status else {}
+
+    for atualizacao in previa.atualizados:
+        linha = tabela.linhas[atualizacao.linha - 1]
+        campos, _ = _campos_da_linha(linha, mapa, posicao, destinos)
+        dados = TicketCriar(**campos)
+
+        if atualizacao.campos:
+            ticket_service.editar_ticket(
+                sessao,
+                atualizacao.ticket_id,
+                TicketEditar(**{c: getattr(dados, c) for c in atualizacao.campos}),
+                origem=OrigemAlteracao.IMPORTACAO,
+                commit=False,
+            )
+        if atualizacao.muda_coluna and dados.status_id is not None:
+            ticket_service.mover_ticket(
+                sessao,
+                atualizacao.ticket_id,
+                coluna_id=dados.status_id,
+                origem=OrigemAlteracao.IMPORTACAO,
+                commit=False,
+            )

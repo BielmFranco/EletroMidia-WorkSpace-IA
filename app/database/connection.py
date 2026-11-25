@@ -12,7 +12,15 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.importacao.normalizacao import sem_acento
+
 log = logging.getLogger(__name__)
+
+# Nome da função registrada no SQLite para busca sem acento. O LIKE do SQLite
+# só ignora maiúsculas em letras ASCII: "A" casa com "a", mas "Â" não casa com
+# "â". Sem isto, buscar "LÂMPADA" não acha "lâmpada" — e qualquer termo com
+# acento só funciona se o usuário acertar a caixa.
+FUNCAO_SEM_ACENTO = "sem_acento"
 
 
 @event.listens_for(Engine, "connect")
@@ -34,6 +42,12 @@ def _aplicar_pragmas(dbapi_connection, _record) -> None:
         cursor.execute("PRAGMA synchronous=NORMAL")
     finally:
         cursor.close()
+
+    # Precisa ser registrada em cada conexão: o pool abre várias, e uma função
+    # só existe na conexão onde foi criada.
+    dbapi_connection.create_function(
+        FUNCAO_SEM_ACENTO, 1, lambda v: sem_acento(v) if v is not None else None
+    )
 
 
 def criar_engine(url: str) -> Engine:
