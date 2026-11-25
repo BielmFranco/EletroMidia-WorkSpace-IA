@@ -77,6 +77,7 @@ aplicação não encosta em nada disso.
 
 ## Documentação
 
+- [docs/ESTADO.md](docs/ESTADO.md) — o que está pronto, o que falta e o que vem
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — camadas e decisões técnicas
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — comandos, testes e convenções
 - [AGENTS.md](AGENTS.md) — regras para quem (ou o que) mexer no código
