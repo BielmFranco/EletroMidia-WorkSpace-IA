@@ -464,6 +464,32 @@ body {
   font-size: 13px;
 }
 
+/* De/para entre a situação da planilha e a coluna do quadro. */
+.imp-status {
+  margin: 4px 0 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--raio-pequeno);
+  background: var(--surface-2);
+}
+
+.imp-status h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  /* O h4 de `.imp-etapa` é âmbar porque avisa de problema; aqui é só um título. */
+  color: var(--text);
+}
+
+.imp-status .mapa {
+  margin-bottom: 0;
+  grid-template-columns: minmax(140px, 240px) 1fr;
+}
+
+.imp-status .mapa dt {
+  color: var(--text);
+}
+
 .imp-erro {
   margin-top: 14px;
   color: var(--red);

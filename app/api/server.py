@@ -34,7 +34,7 @@ from app.database.models import Prioridade, Ticket
 from app.importacao import leitor, presets
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.backup import PedidoRestauracao
-from app.schemas.importacao import ArquivoRecebido, PedidoImportacao
+from app.schemas.importacao import ArquivoRecebido, PedidoImportacao, PedidoValores
 from app.schemas.ticket import TicketCriar, TicketEditar, TicketMover
 from app.ia.modelo import GeminiModelo
 from app.schemas.ia import MensagemEntrada
@@ -176,6 +176,31 @@ def criar_app(
             "preset": preset,
         }
 
+    @api.post("/importacoes/valores")
+    async def valores_da_coluna(pedido: PedidoValores) -> dict:
+        """Valores distintos de uma coluna, com as colunas do quadro ao lado.
+
+        A tela usa os dois para montar o "de/para" da situação da planilha para
+        a coluna do Kanban.
+        """
+        tabela = _ler_arquivo(pedido)
+        try:
+            valores, distintos = importacao_service.valores_da_coluna(
+                tabela, pedido.coluna
+            )
+        except DadosInvalidos as erro:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
+            ) from erro
+        with fabrica_sessao() as sessao:
+            colunas = [c.name for c in kanban_service.listar_colunas(sessao)]
+        return {
+            "valores": [{"valor": v, "linhas": n} for v, n in valores],
+            "distintos": distintos,
+            "limite": importacao_service.MAX_VALORES_STATUS,
+            "colunas_kanban": colunas,
+        }
+
     @api.post("/importacoes/previa")
     async def previa(pedido: PedidoImportacao) -> dict:
         """Mostra o que entraria, o que seria recusado e o que é duplicata. Não grava."""
@@ -195,6 +220,12 @@ def criar_app(
                 {"linha": r.linha, "motivo": r.motivo} for r in resultado.rejeitados
             ],
             "titulos_validos": [t.title for t in resultado.validos[:AMOSTRA]],
+            # Situações da planilha que não casaram com nenhuma coluna: esses
+            # cards entram na primeira coluna, e a tela avisa antes do clique.
+            "status_ignorados": [
+                {"valor": valor, "linhas": linhas}
+                for valor, linhas in resultado.status_ignorados.most_common()
+            ],
             "status": resultado.status().value,
         }
 

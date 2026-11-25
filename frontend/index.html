@@ -220,6 +220,13 @@
                 é obrigatório.
               </p>
               <dl class="mapa" id="imp-campos"></dl>
+
+              <div class="imp-status" id="imp-status-box" hidden>
+                <h4>Situação da planilha para coluna do quadro</h4>
+                <p class="nota" id="imp-status-nota"></p>
+                <dl class="mapa" id="imp-status-mapa"></dl>
+              </div>
+
               <button class="botao" id="imp-previa" type="button">Ver prévia</button>
             </div>
 
@@ -229,6 +236,14 @@
               <div class="imp-rejeitados" id="imp-rejeitados" hidden>
                 <h4>Linhas recusadas</h4>
                 <ul id="imp-rejeitados-lista"></ul>
+              </div>
+              <div class="imp-rejeitados" id="imp-ignorados" hidden>
+                <h4>Situações sem coluna correspondente</h4>
+                <p class="nota">
+                  Estes cards entram na primeira coluna do quadro. Para colocá-los
+                  em outra, volte e escolha a coluna de destino de cada situação.
+                </p>
+                <ul id="imp-ignorados-lista"></ul>
               </div>
               <button class="botao botao-primario" id="imp-importar" type="button">
                 Importar

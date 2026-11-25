@@ -50,8 +50,13 @@ def prioridade(texto: str) -> Prioridade:
     return valor
 
 
-def _normalizar_valor(texto: str) -> str:
-    """Chave de comparação: sem acento, só alfanumérico, minúsculo."""
+def chave(texto: str) -> str:
+    """Chave de comparação: sem acento, só alfanumérico, minúsculo.
+
+    Serve para casar texto da planilha com valor nosso sem o usuário acertar
+    acento, caixa ou pontuação: "Em Revisão", "em revisao" e "EM-REVISAO"
+    viram a mesma chave.
+    """
     nfkd = unicodedata.normalize("NFKD", texto)
     sem_acento = "".join(c for c in nfkd if not unicodedata.combining(c))
     return "".join(c for c in sem_acento.lower() if c.isalnum())
@@ -64,7 +69,7 @@ def prioridade_derivada(texto: str, mapa: dict[str, str]) -> Prioridade | None:
     e o texto são comparados normalizados. Valor fora do mapa devolve None — o
     chamador usa a prioridade padrão, sem derrubar a linha por causa disso.
     """
-    valor = mapa.get(_normalizar_valor(texto))
+    valor = mapa.get(chave(texto))
     return Prioridade(valor) if valor else None
 
 
