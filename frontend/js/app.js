@@ -11,6 +11,7 @@ const TITULOS = {
   importacoes: "Importações",
   analytics: "Analytics",
   assistente: "Assistente",
+  lixeira: "Lixeira",
   configuracoes: "Configurações",
 };
 
@@ -58,8 +59,23 @@ function mostrarView(nome) {
   if (nome === "kanban") carregarKanban();
   if (nome === "dashboard") carregarDashboard();
   if (nome === "analytics") carregarAnalytics();
-  if (nome === "configuracoes") carregarBackups();
+  // O aviso verde é o resultado da última ação, não um estado da tela: reabrir
+  // a aba não pode mostrar "restaurado" de cinco minutos atrás.
+  if (nome === "lixeira") {
+    limparAviso("lix-ok");
+    carregarLixeira();
+  }
+  if (nome === "configuracoes") {
+    limparAviso("bkp-ok");
+    carregarBackups();
+  }
   if (nome === "assistente") carregarAssistente();
+}
+
+/** Esconde um aviso de sucesso. Usado ao trocar de aba. */
+function limparAviso(id) {
+  const alvo = document.getElementById(id);
+  if (alvo) alvo.hidden = true;
 }
 
 function ligarNavegacao() {
@@ -750,7 +766,7 @@ async function cliqueExcluir() {
   if (!confirmandoExcluir) {
     confirmandoExcluir = true;
     const botao = el("novo-excluir");
-    botao.textContent = "Confirmar exclusão";
+    botao.textContent = "Confirmar: vai para a lixeira";
     botao.classList.add("confirmando");
     return;
   }
@@ -1289,11 +1305,173 @@ function ligarAssistente() {
   }
 }
 
+// ---------- Lixeira ----------
+// Excluir um card nunca apagou nada: a linha fica no banco com `excluido_em`.
+// Esta tela é o que torna isso visível e reversível — e o único lugar da
+// interface que apaga de verdade.
+
+let confirmandoApagar = null; // id do card com o apagar armado
+let confirmandoEsvaziar = false;
+
+function resetApagar() {
+  confirmandoApagar = null;
+  confirmandoEsvaziar = false;
+  for (const botao of el("lix-lista").querySelectorAll(".botao-perigo")) {
+    botao.textContent = "Apagar de vez";
+    botao.classList.remove("confirmando");
+  }
+  const esvaziar = el("lix-esvaziar");
+  esvaziar.textContent = "Esvaziar lixeira";
+  esvaziar.classList.remove("confirmando");
+}
+
+function mostrarErroLix(mensagem) {
+  el("lix-erro").textContent = mensagem;
+  el("lix-erro").hidden = false;
+}
+
+function montarItemLixeira(item) {
+  const li = document.createElement("li");
+  li.className = "bkp-item";
+
+  const texto = document.createElement("div");
+  texto.className = "bkp-texto";
+  const titulo = document.createElement("strong");
+  titulo.textContent = item.title;
+  const detalhe = document.createElement("span");
+  const numero = item.external_id ? ` · Nº ${item.external_id}` : "";
+  detalhe.textContent = `${item.coluna}${numero} · excluído em ${dataLegivel(item.excluido_em)}`;
+  texto.append(titulo, detalhe);
+
+  const acoes = document.createElement("div");
+  acoes.className = "lix-acoes";
+
+  const restaurar = document.createElement("button");
+  restaurar.className = "botao";
+  restaurar.type = "button";
+  restaurar.textContent = "Restaurar";
+  restaurar.addEventListener("click", () => cliqueRestaurarCard(item.id));
+
+  const apagar = document.createElement("button");
+  apagar.className = "botao botao-perigo";
+  apagar.type = "button";
+  apagar.textContent = "Apagar de vez";
+  apagar.addEventListener("click", () => cliqueApagar(item.id, apagar));
+
+  acoes.append(restaurar, apagar);
+  li.append(texto, acoes);
+  return li;
+}
+
+async function carregarLixeira() {
+  const lista = el("lix-lista");
+  lista.textContent = "";
+  el("lix-erro").hidden = true;
+  resetApagar();
+
+  let dados;
+  try {
+    dados = await api("/lixeira");
+  } catch (erro) {
+    mostrarErroLix(`Não foi possível ler a lixeira: ${erro.message}`);
+    return;
+  }
+
+  el("lix-esvaziar").hidden = dados.total === 0;
+
+  if (!dados.itens.length) {
+    const vazio = document.createElement("li");
+    vazio.className = "bkp-vazio";
+    vazio.textContent = "A lixeira está vazia. Nenhum card foi excluído.";
+    lista.append(vazio);
+    return;
+  }
+
+  for (const item of dados.itens) lista.append(montarItemLixeira(item));
+
+  // A lista é limitada, como o quadro: dizer que há mais evita a impressão de
+  // que o resto sumiu.
+  if (dados.total > dados.itens.length) {
+    const rodape = document.createElement("li");
+    rodape.className = "bkp-vazio";
+    rodape.textContent = `Mostrando ${dados.itens.length} de ${dados.total} cards excluídos.`;
+    lista.append(rodape);
+  }
+}
+
+async function cliqueRestaurarCard(id) {
+  el("lix-erro").hidden = true;
+  try {
+    const ticket = await api(`/tickets/${id}/restaurar`, { method: "POST" });
+    el("lix-ok").textContent = `"${ticket.title}" voltou para o quadro.`;
+    el("lix-ok").hidden = false;
+    await carregarLixeira();
+    // O card reapareceu no quadro e nos indicadores: recarrega os dois.
+    carregarKanban();
+    carregarDashboard();
+  } catch (erro) {
+    mostrarErroLix(`Não foi possível restaurar: ${erro.message}`);
+  }
+}
+
+/** Apagar de vez pede confirmação: o primeiro clique arma, o segundo apaga. */
+async function cliqueApagar(id, botao) {
+  if (confirmandoApagar !== id) {
+    resetApagar();
+    confirmandoApagar = id;
+    botao.textContent = "Confirmar: apaga para sempre";
+    botao.classList.add("confirmando");
+    return;
+  }
+  botao.disabled = true;
+  try {
+    await api(`/lixeira/${id}`, { method: "DELETE" });
+    el("lix-erro").hidden = true;
+    el("lix-ok").textContent = "Card apagado em definitivo.";
+    el("lix-ok").hidden = false;
+    await carregarLixeira();
+  } catch (erro) {
+    mostrarErroLix(`Não foi possível apagar: ${erro.message}`);
+  } finally {
+    botao.disabled = false;
+    resetApagar();
+  }
+}
+
+async function cliqueEsvaziar() {
+  const botao = el("lix-esvaziar");
+  if (!confirmandoEsvaziar) {
+    resetApagar();
+    confirmandoEsvaziar = true;
+    botao.textContent = "Confirmar: apaga tudo para sempre";
+    botao.classList.add("confirmando");
+    return;
+  }
+  botao.disabled = true;
+  try {
+    const dados = await api("/lixeira", { method: "DELETE" });
+    el("lix-erro").hidden = true;
+    el("lix-ok").textContent = `${dados.apagados} card(s) apagados em definitivo.`;
+    el("lix-ok").hidden = false;
+    await carregarLixeira();
+  } catch (erro) {
+    mostrarErroLix(`Não foi possível esvaziar: ${erro.message}`);
+  } finally {
+    botao.disabled = false;
+    resetApagar();
+  }
+}
+
+function ligarLixeira() {
+  el("lix-esvaziar")?.addEventListener("click", cliqueEsvaziar);
+}
+
 ligarNavegacao();
 ligarImportacao();
 ligarNovoCard();
 ligarFiltros();
 ligarAssistente();
 ligarBackups();
+ligarLixeira();
 carregarSaude();
 carregarDashboard(); // Dashboard é a aba inicial.

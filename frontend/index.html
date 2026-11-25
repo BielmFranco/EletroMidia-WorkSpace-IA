@@ -62,6 +62,15 @@
             </svg>
             <span>Assistente</span>
           </button>
+          <button class="nav-item" type="button" data-view="lixeira">
+            <svg class="nav-icone" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h18" />
+              <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+              <path d="M10 11v6M14 11v6" />
+            </svg>
+            <span>Lixeira</span>
+          </button>
           <button class="nav-item" type="button" data-view="configuracoes">
             <svg class="nav-icone" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
@@ -316,6 +325,27 @@
               O assistente só consulta — não altera nada. Com ele ligado, os dados
               usados na conversa vão para a API do Google.
             </p>
+          </div>
+        </section>
+
+        <section class="view" id="view-lixeira" data-view="lixeira" hidden>
+          <div class="cartao cartao-largo">
+            <h2>Cards excluídos</h2>
+            <p class="nota">
+              Card excluído sai do quadro mas continua aqui, com o histórico
+              dele. Restaurar devolve o card ao fim da coluna de onde saiu.
+              Apagar de vez remove do banco e não tem volta.
+            </p>
+            <p class="imp-erro" id="lix-erro" hidden></p>
+            <p class="nota bkp-ok" id="lix-ok" hidden></p>
+
+            <div class="bkp-acoes">
+              <button class="botao botao-perigo" type="button" id="lix-esvaziar" hidden>
+                Esvaziar lixeira
+              </button>
+            </div>
+
+            <ul class="bkp-lista" id="lix-lista"></ul>
           </div>
         </section>
 

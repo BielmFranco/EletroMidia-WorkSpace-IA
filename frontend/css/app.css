@@ -1400,3 +1400,13 @@ body {
   font-size: 13px;
   padding: 8px 0;
 }
+
+/* ---------- Lixeira ---------- */
+/* A lista reusa `.bkp-item`: mesma forma, mesma leitura. Só os botões lado a
+   lado são novos. */
+
+.lix-acoes {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
