@@ -13,14 +13,14 @@ assistente de IA estiver desligado, que é como ele nasce.
 | Fase | Entrega | Situação |
 |---|---|---|
 | 1 | Fundação: janela desktop, API local, log, configuração | **pronta** |
-| 2 | Persistência: SQLite, modelos, Alembic, serviços | a fazer |
-| 3 | Importação de planilhas com mapeamento e prévia | a fazer |
-| 4 | Kanban com drag-and-drop persistido | a fazer |
-| 5 | Dashboard e analytics com dados reais | a fazer |
-| 6 | Integração Gemini (consulta) | a fazer |
+| 2 | Persistência: SQLite, modelos, Alembic, serviços | **pronta** |
+| 3 | Importação de planilhas com mapeamento e prévia | **pronta** |
+| 4 | Kanban com drag-and-drop persistido | **pronta** |
+| 5 | Dashboard e analytics com dados reais | **pronta** |
+| 6 | Integração Gemini (consulta) | **pronta** |
 | 7 | Autonomia híbrida: propostas e aprovação | a fazer |
-| 8 | Testes, backup, segurança | a fazer |
-| 9 | Executável Windows (PyInstaller) | a fazer |
+| 8 | Testes, backup, segurança | **pronta** |
+| 9 | Executável Windows (PyInstaller) | **pronta** |
 
 A interface mostra, em cada tela ainda não implementada, de que fase ela
 depende. Nenhum número de exemplo é exibido em lugar nenhum.
