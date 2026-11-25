@@ -54,7 +54,12 @@ def test_previa_classifica_valido_invalido_duplicado(sessao) -> None:
 
     assert [t.title for t in previa.validos] == ["Boa"]
     assert [r.linha for r in previa.rejeitados] == [2]
-    assert previa.duplicados == [3]
+    # A linha 3 traz o mesmo Nº de uma obra que já está no quadro, com título
+    # diferente: reimportar atualiza o card em vez de ignorar a linha.
+    assert previa.duplicados == []
+    assert [a.linha for a in previa.atualizados] == [3]
+    # O card antigo nasceu sem prioridade mapeada (média); a linha diz "alta".
+    assert previa.atualizados[0].campos == ("title", "priority")
     assert previa.total == 3
     assert previa.status() is StatusImportacao.PARCIAL
 
@@ -160,7 +165,9 @@ def test_reimportar_mesmo_arquivo_nao_duplica(sessao) -> None:
         sessao, nome_arquivo="a.csv", tabela=tabela, mapa=mapa
     )
 
+    # Nada mudou na planilha: nada a criar e nada a atualizar.
     assert segunda.records_count == 0
+    assert segunda.updated_count == 0
     assert segunda.status is StatusImportacao.ERRO
     assert len(ticket_service.listar_tickets(sessao)) == 1
 

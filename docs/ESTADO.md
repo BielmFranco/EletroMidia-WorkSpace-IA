@@ -42,6 +42,10 @@ Três regras que decidem quase toda discussão de escopo:
 | Instalador, torre e período do serviço | **novo em 25/11** | relatório real importado |
 | Filtros do quadro (6 eixos, combinam) | **novo em 25/11** | verificado na tela |
 | Agenda do instalador | **novo em 25/11** | verificado na tela |
+| Estado (UF) como campo e filtro | **novo em 25/11** | relatório real importado |
+| Busca que ignora acento e caixa | **novo em 25/11** | verificado na tela |
+| Reimportação que atualiza o card | **novo em 25/11** | relatório real reimportado |
+| Lead time pelas datas reais do serviço | **novo em 25/11** | verificado na tela |
 | Instalador Windows sem admin | funcionando | instalado em PC corporativo limpo |
 
 ### O que entrou hoje (Pacote A)
@@ -74,29 +78,23 @@ Ordenado por quanto protege ou destrava, não por dificuldade.
 | # | Item | Por que importa | Tamanho |
 |---|---|---|---|
 | B1 | **Exportar** o quadro (CSV/xlsx) | hoje o dado entra e não sai; quem precisa mandar status para fora fica preso | 1 sessão |
-| B2 | **Reimportação que atualiza** | hoje reimportar o mesmo relatório pula o que já existe; o que mudou na planilha não chega ao card | 1–2 sessões |
 | B3 | **Alertas e monitoramento** | o que você chamou de "agente": regras determinísticas (prazo vencido, parado há N dias) rodando sem IA nenhuma | 2 sessões |
 
-**B2 tem uma decisão de produto antes do código:** se alguém editou o card à
-mão e a planilha vem diferente, quem ganha? Sugestão: a planilha ganha nos
-campos que ela controla (situação, prazo), e o que foi escrito no app (descrição,
-responsável trocado à mão) fica. Decidir isso é seu, não meu.
+### Como a reimportação se comporta
 
-### Pendência de produto aberta em 25/11
+Reimportar o relatório **atualiza** o card que já existe, em vez de pular a
+linha. A regra é: **a planilha manda nos campos que ela traz**. O que foi
+escrito só no app, numa coluna que o usuário não mapeou, fica intocado.
 
-O preset do relatório **Status Obras** mapeia a categoria do card para a coluna
-**"Estado"** da planilha, que nesse relatório é a **UF**: os cards importados
-ficam com a categoria "PE" ou "PR". O dado que descreve o tipo de edificação
-está na coluna **"Ambiente"** ("Edifícios Residenciais", "Edifícios
-Comerciais"). Trocar o mapeamento é uma linha em `app/importacao/presets.py`,
-mas é decisão do usuário — por isso ficou como está.
+A consequência menos óbvia: se alguém arrastou um card de coluna e a planilha
+continua dizendo outra coisa, a reimportação **devolve o card para a coluna da
+planilha**. A prévia diz quantos cards mudam de coluna antes do clique.
 
 ### Bloco C — arestas conhecidas
 
 | # | Item | Hoje |
 |---|---|---|
 | C1 | Configurações só mostra, não muda nada | ligar/desligar IA, retenção de backup e pasta são só leitura |
-| C2 | Busca não faz case-fold com acento | "LÂMPADA" não acha "lâmpada"; nº de obra e nome funcionam |
 | C3 | Colunas do Kanban são fixas | as 5 padrão; renomear/criar só no banco |
 | C4 | A suíte não cobre a janela | já houve processo vivo, servidor no ar e janela em branco |
 
@@ -125,9 +123,7 @@ abaixo.
 | Cota do free tier (20 req/dia) | o assistente trava no meio de um dia de uso real | você | decidir entre billing, modelo local (Ollama) ou aceitar o limite |
 | A janela WebView2 não é testada automaticamente | uma quebra só aparece abrindo o app | eu | C4: smoke test que abre a janela e tira um print |
 | Instalador sem assinatura | cada colega vê o aviso do SmartScreen e pode desistir | você | decisão de produto: pagar a assinatura ou orientar o contorno |
-| Demanda importada já concluída tem lead time 0 | o Analytics mistura conclusão real com conclusão importada | você | decidir se essas entram ou não na média |
-| Dedup só por `external_id` | planilha sem Nº de obra duplica tudo numa reimportação | — | cai dentro do B2 |
-
+| Dedup só por `external_id` | planilha sem Nº de obra duplica a cada reimportação | você | exigir a coluna de Nº no relatório |
 **Os 4 diagnósticos do PC corporativo** (rodar lá, no PowerShell, e me mandar a
 saída):
 
@@ -162,18 +158,17 @@ código existir.
 |---|---|---|
 | **M-A** (feito) | backup + restaurar + coluna na importação | suíte verde e fluxo clicado na tela ✔ |
 | **M-B1** | exportar o quadro | um arquivo exportado abre no Excel com os mesmos cards do quadro |
-| **M-B2** | reimportação que atualiza | reimportar o relatório muda o card existente em vez de pular, com a decisão de produto registrada |
+| **M-B2** (feito) | reimportação que atualiza | reimportar muda o card existente ✔ |
 | **M-C4** | smoke test da janela | um teste abre a janela, confirma que a tela carregou e falha se vier em branco |
 | **M-piloto** | um colega usando de verdade | alguém que não é você importou um relatório, mexeu no quadro e disse o que atrapalhou |
 | **M-7** | propor e aprovar | o assistente propõe uma alteração, o usuário clica, o backend executa e registra no histórico — bloqueado pela IA no ambiente corporativo |
 
-**Caminho crítico:** M-B1 e M-B2 não dependem de nada externo e podem começar
-amanhã. M-7 depende inteiramente do bloqueio de rede: enquanto não houver
+**Caminho crítico:** M-B1 não depende de nada externo e pode começar a
+qualquer momento. M-7 depende inteiramente do bloqueio de rede: enquanto não houver
 resposta dos diagnósticos ou da TI, investir nele é apostar.
 
-**Recomendação para amanhã:** começar por **B1 (exportar)**. É a menor peça com
-valor sozinha, fecha o ciclo "entra planilha, sai planilha", e não depende de
-decisão de produto nenhuma — ao contrário do B2.
+**Recomendação:** **B1 (exportar)**. É a menor peça com valor sozinha e fecha o
+ciclo "entra planilha, sai planilha".
 
 ---
 

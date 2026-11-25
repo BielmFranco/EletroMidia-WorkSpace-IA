@@ -52,7 +52,11 @@ STATUS_OBRAS = Preset(
     campos={
         "title": "ponto",
         "external_id": "nobra",
-        "category": "estado",
+        # "Ambiente" é o tipo de edificação ("Edifícios Residenciais"). A coluna
+        # "Estado" do relatório é a UF e tem campo próprio — eram dois dados
+        # diferentes disputando a categoria do card.
+        "category": "ambiente",
+        "state": "estado",
         "assignee": "manutencaodoselevadores",
         "priority": "prazoemdias",
         # Quem executa e quando. O relatório traz as datas com hora

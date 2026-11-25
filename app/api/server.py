@@ -32,7 +32,7 @@ from app.core.exceptions import (
 )
 from app.database import models
 from app.database.models import Prioridade, Ticket
-from app.importacao import leitor, presets
+from app.importacao import leitor, normalizacao, presets
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.backup import PedidoRestauracao
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao, PedidoValores
@@ -222,6 +222,19 @@ def criar_app(
                 {"linha": r.linha, "motivo": r.motivo} for r in resultado.rejeitados
             ],
             "titulos_validos": [t.title for t in resultado.validos[:AMOSTRA]],
+            # Cards que já existem e seriam atualizados por esta importação.
+            "atualizados": len(resultado.atualizados),
+            "mudam_de_coluna": sum(
+                1 for a in resultado.atualizados if a.muda_coluna
+            ),
+            "exemplos_atualizados": [
+                {
+                    "titulo": a.titulo,
+                    "campos": list(a.campos),
+                    "muda_coluna": a.muda_coluna,
+                }
+                for a in resultado.atualizados[:AMOSTRA]
+            ],
             # Situações da planilha que não casaram com nenhuma coluna: esses
             # cards entram na primeira coluna, e a tela avisa antes do clique.
             "status_ignorados": [
@@ -251,6 +264,7 @@ def criar_app(
                 "id": importacao.id,
                 "arquivo": importacao.filename,
                 "criados": importacao.records_count,
+                "atualizados": importacao.updated_count,
                 "status": importacao.status.value,
             }
 
@@ -268,6 +282,7 @@ def criar_app(
             "category": ticket.category,
             "installer": ticket.installer,
             "tower": ticket.tower,
+            "state": ticket.state,
             "start_date": (
                 ticket.start_date.isoformat() if ticket.start_date else None
             ),
@@ -302,6 +317,7 @@ def criar_app(
         empresa: str | None = None,
         categoria: str | None = None,
         torre: str | None = None,
+        estado: str | None = None,
         de: str | None = None,
         ate: str | None = None,
     ) -> list:
@@ -312,14 +328,20 @@ def criar_app(
         """
         extras = []
         if busca and busca.strip():
-            termo = f"%{busca.strip()}%"
+            # Os dois lados passam pelo mesmo dobrador de acento: assim
+            # "LÂMPADA", "lâmpada" e "lampada" acham a mesma coisa. O ilike
+            # sozinho não resolvia — o LIKE do SQLite só ignora caixa em ASCII.
+            termo = f"%{normalizacao.sem_acento(busca.strip())}%"
+            sem_acento = func.sem_acento
             extras.append(
                 or_(
-                    Ticket.title.ilike(termo),
-                    Ticket.description.ilike(termo),
-                    Ticket.assignee.ilike(termo),
-                    Ticket.category.ilike(termo),
-                    Ticket.external_id.ilike(termo),
+                    sem_acento(Ticket.title).like(termo),
+                    sem_acento(Ticket.description).like(termo),
+                    sem_acento(Ticket.assignee).like(termo),
+                    sem_acento(Ticket.category).like(termo),
+                    sem_acento(Ticket.installer).like(termo),
+                    sem_acento(Ticket.tower).like(termo),
+                    sem_acento(Ticket.external_id).like(termo),
                 )
             )
         if prioridade:
@@ -335,6 +357,7 @@ def criar_app(
             (empresa, Ticket.assignee),
             (categoria, Ticket.category),
             (torre, Ticket.tower),
+            (estado, Ticket.state),
         ):
             if valor and valor.strip():
                 extras.append(coluna == valor.strip())
@@ -359,6 +382,7 @@ def criar_app(
         empresa: str | None = None,
         categoria: str | None = None,
         torre: str | None = None,
+        estado: str | None = None,
         de: str | None = None,
         ate: str | None = None,
     ) -> dict:
@@ -375,6 +399,7 @@ def criar_app(
             empresa=empresa,
             categoria=categoria,
             torre=torre,
+            estado=estado,
             de=de,
             ate=ate,
         )
@@ -430,6 +455,7 @@ def criar_app(
                 "empresas": distintos(Ticket.assignee),
                 "categorias": distintos(Ticket.category),
                 "torres": distintos(Ticket.tower),
+                "estados": distintos(Ticket.state),
             }
 
     # --- Agenda do instalador -----------------------------------------------

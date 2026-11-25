@@ -44,10 +44,19 @@ _PRIORIDADES = {
 }
 
 
-def _sem_acento(texto: str) -> str:
-    """Minúsculo e sem acento: 'Média' e 'media' viram a mesma chave."""
+def sem_acento(texto: str) -> str:
+    """Minúsculo e sem acento, preservando espaços e pontuação.
+
+    Serve para busca: "LÂMPADA", "lâmpada" e "lampada" viram o mesmo texto,
+    mas "Rua 7 de Setembro" continua legível como frase. Diferente de `chave`,
+    que joga fora tudo que não é letra ou número.
+    """
     normal = unicodedata.normalize("NFKD", texto)
     return "".join(c for c in normal if not unicodedata.combining(c)).strip().lower()
+
+
+# Nome interno mantido por compatibilidade com os usos antigos do módulo.
+_sem_acento = sem_acento
 
 
 def prioridade(texto: str) -> Prioridade:

@@ -132,6 +132,7 @@ const CAMPOS_IMPORTACAO = [
   { chave: "external_id", rotulo: "ID externo (dedup)", palavras: ["id", "ext", "external", "codigo", "chave"] },
   { chave: "installer", rotulo: "Instalador", palavras: ["instalador", "tecnico", "montador", "executante", "equipe"] },
   { chave: "tower", rotulo: "Torre / bloco", palavras: ["torre", "bloco"] },
+  { chave: "state", rotulo: "Estado (UF)", palavras: ["estado", "uf"] },
   { chave: "start_date", rotulo: "Início do serviço", palavras: ["inicio", "agenda", "agendamento", "programacao", "visita"] },
   { chave: "end_date", rotulo: "Fim do serviço", palavras: ["fim", "termino", "conclusao", "entrega"] },
 ];
@@ -373,7 +374,8 @@ function montarResumo(previa) {
   resumo.textContent = "";
   const itens = [
     { classe: "ok", num: previa.validos, texto: "entram" },
-    { classe: "dup", num: previa.duplicados.length, texto: "duplicadas" },
+    { classe: "upd", num: previa.atualizados ?? 0, texto: "atualizam" },
+    { classe: "dup", num: previa.duplicados.length, texto: "sem mudança" },
     { classe: "rej", num: previa.rejeitados.length, texto: "recusadas" },
   ];
   for (const item of itens) {
@@ -413,7 +415,29 @@ function montarResumo(previa) {
   }
   caixaIgn.hidden = ignorados.length === 0;
 
-  el("imp-importar").disabled = previa.validos === 0;
+  // Mudar card de coluna é o efeito menos esperado de uma reimportação:
+  // dizer quantos antes do clique, não depois.
+  const caixaAtu = el("imp-atualizados");
+  const listaAtu = el("imp-atualizados-lista");
+  listaAtu.textContent = "";
+  for (const item of previa.exemplos_atualizados ?? []) {
+    const li = document.createElement("li");
+    const campos = item.campos.length ? item.campos.join(", ") : "coluna";
+    li.textContent = `${item.titulo}: ${campos}${item.muda_coluna ? " (muda de coluna)" : ""}`;
+    listaAtu.append(li);
+  }
+  if (previa.atualizados) {
+    const resumoAtu = el("imp-atualizados-resumo");
+    resumoAtu.textContent = previa.mudam_de_coluna
+      ? `${previa.atualizados} card(s) já existem e serão atualizados; ${previa.mudam_de_coluna} mudam de coluna.`
+      : `${previa.atualizados} card(s) já existem e serão atualizados.`;
+    caixaAtu.hidden = false;
+  } else {
+    caixaAtu.hidden = true;
+  }
+
+  // Só atualizar também é trabalho: o botão não pode ficar morto.
+  el("imp-importar").disabled = previa.validos === 0 && !previa.atualizados;
 }
 
 async function verPrevia() {
@@ -456,7 +480,10 @@ async function importar() {
       }),
     });
     const sucesso = el("imp-sucesso");
-    sucesso.textContent = `Importação ${resultado.status}: ${resultado.criados} demanda(s) gravada(s).`;
+    const atualizados = resultado.atualizados
+      ? `, ${resultado.atualizados} atualizada(s)`
+      : "";
+    sucesso.textContent = `Importação ${resultado.status}: ${resultado.criados} demanda(s) gravada(s)${atualizados}.`;
     sucesso.hidden = false;
     el("imp-importar").disabled = true;
     // Atualiza o indicador do banco e esconde a prévia já consumida.
@@ -550,6 +577,12 @@ function montarCard(ticket) {
     cat.className = "card-cat";
     cat.textContent = ticket.category;
     meta.append(cat);
+  }
+  if (ticket.state) {
+    const uf = document.createElement("span");
+    uf.className = "card-uf";
+    uf.textContent = ticket.state;
+    meta.append(uf);
   }
   if (ticket.external_id) {
     const ref = document.createElement("span");
@@ -678,6 +711,7 @@ const FILTROS_KANBAN = [
   ["kanban-empresa", "empresa"],
   ["kanban-categoria", "categoria"],
   ["kanban-torre", "torre"],
+  ["kanban-estado", "estado"],
   ["kanban-de", "de"],
   ["kanban-ate", "ate"],
 ];
@@ -738,6 +772,7 @@ async function carregarOpcoesFiltro() {
   encherSelect("kanban-empresa", "Todas as empresas", dados.empresas);
   encherSelect("kanban-categoria", "Todas as categorias", dados.categorias);
   encherSelect("kanban-torre", "Todas as torres", dados.torres);
+  encherSelect("kanban-estado", "Todos os estados", dados.estados);
 }
 
 let pedidoKanban = 0;
@@ -1052,6 +1087,22 @@ function montarAnalytics(dados) {
           { rotulo: "Máximo", total: lt.max_dias },
         ],
   );
+
+  // De onde saiu a conta: sem isto o número parece saber mais do que sabe.
+  const base = el("analytics-base");
+  const partes = [];
+  const semData = lt.amostra - (lt.com_data_do_servico ?? 0);
+  if (lt.com_data_do_servico) {
+    partes.push(`${lt.com_data_do_servico} com a data real do serviço`);
+  }
+  if (semData > 0) {
+    partes.push(`${semData} contada(s) a partir da entrada no sistema`);
+  }
+  if (lt.inconsistentes) {
+    partes.push(`${lt.inconsistentes} fora da média por data incoerente`);
+  }
+  base.textContent = partes.length ? `Base: ${partes.join(" · ")}.` : "";
+  base.hidden = partes.length === 0;
 
   colunasTempo(el("analytics-dia"), dados.concluidos_por_dia);
 }

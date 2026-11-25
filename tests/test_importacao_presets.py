@@ -20,6 +20,7 @@ CAB_STATUS_OBRAS = [
     "Ponto",
     "Endereço",
     "Estado",
+    "Ambiente",
     "Manutenção dos Elevadores",
     "Status",
     "Prazo em Dias",
@@ -34,7 +35,10 @@ def test_reconhece_status_obras() -> None:
     assert nome == "Status Obras (Eletromidia)"
     assert mapa.title == "Ponto"
     assert mapa.external_id == "N° Obra"
-    assert mapa.category == "Estado"
+    # "Estado" no relatório é a UF; o tipo de edificação vem de "Ambiente".
+    # Confundir os dois punha PE/PR como categoria do card.
+    assert mapa.state == "Estado"
+    assert mapa.category == "Ambiente"
     assert mapa.assignee == "Manutenção dos Elevadores"
 
 
@@ -67,9 +71,9 @@ def test_importa_pelo_preset_cria_cards_peneirados(sessao) -> None:
         cabecalhos=CAB_STATUS_OBRAS,
         linhas=[
             ["14178", "7436", "Parque Cidade - Torre A", "Rua X", "DF",
-             "ATLAS SCHINDLER", "Stand-by", "Vencido"],
+             "Edifícios Comerciais", "ATLAS SCHINDLER", "Stand-by", "Vencido"],
             ["14179", "7437", "Parque Cidade - Torre B", "Rua X", "DF",
-             "THYSSEN GROUP", "Stand-by", "Vencido"],
+             "Edifícios Comerciais", "THYSSEN GROUP", "Stand-by", "Vencido"],
         ],
     )
 
@@ -80,9 +84,10 @@ def test_importa_pelo_preset_cria_cards_peneirados(sessao) -> None:
     assert importacao.records_count == 2
     tickets = {t.title: t for t in ticket_service.listar_tickets(sessao)}
     a = tickets["Parque Cidade - Torre A"]
-    assert a.external_id == "14178"      # Nº Obra, dedup
-    assert a.category == "DF"            # Estado
-    assert a.assignee == "ATLAS SCHINDLER"  # Manutenção dos Elevadores
+    assert a.external_id == "14178"              # Nº Obra, dedup
+    assert a.state == "DF"                       # Estado = UF
+    assert a.category == "Edifícios Comerciais"  # Ambiente
+    assert a.assignee == "ATLAS SCHINDLER"       # Manutenção dos Elevadores
 
 
 def test_analise_devolve_preset(cliente, token) -> None:
@@ -131,10 +136,10 @@ def test_importa_deriva_prioridade_do_prazo(sessao) -> None:
     tabela = TabelaPlanilha(
         cabecalhos=CAB_STATUS_OBRAS,
         linhas=[
-            ["1", "10", "Torre A", "R", "DF", "ATLAS", "Stand-by", "Vencido"],
-            ["2", "11", "Torre B", "R", "GO", "THYSSEN", "Stand-by", "Faltam menos de 15 dias"],
-            ["3", "12", "Torre C", "R", "SP", "ONE", "Stand-by", "Faltam mais de 30 dias"],
-            ["4", "13", "Torre D", "R", "RJ", "OTIS", "Stand-by", "sei la"],
+            ["1", "10", "Torre A", "R", "DF", "Comercial", "ATLAS", "Stand-by", "Vencido"],
+            ["2", "11", "Torre B", "R", "GO", "Comercial", "THYSSEN", "Stand-by", "Faltam menos de 15 dias"],
+            ["3", "12", "Torre C", "R", "SP", "Comercial", "ONE", "Stand-by", "Faltam mais de 30 dias"],
+            ["4", "13", "Torre D", "R", "RJ", "Comercial", "OTIS", "Stand-by", "sei la"],
         ],
     )
 

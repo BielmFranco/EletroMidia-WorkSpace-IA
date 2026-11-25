@@ -130,6 +130,9 @@ class Importacao(Base):
         DateTime(timezone=True), default=agora, nullable=False
     )
     records_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Cards que já existiam e foram atualizados por esta importação. Separado
+    # de `records_count` para a tela não confundir criado com atualizado.
+    updated_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[StatusImportacao] = mapped_column(
         _enum(StatusImportacao), nullable=False
     )
@@ -168,6 +171,9 @@ class Ticket(Base):
     # consulta, e juntá-los inviabilizaria a agenda.
     installer: Mapped[str | None] = mapped_column(String(160), nullable=True)
     tower: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # UF da obra. Campo próprio porque a operação atravessa estados e isso é um
+    # eixo de consulta ("o que está em PE?"), não a categoria do card.
+    state: Mapped[str | None] = mapped_column(String(2), nullable=True)
 
     # Período do serviço: os dias em que a equipe está na obra. Nada a ver com
     # `due_date`, que é prazo de contrato. Uma obra ocupa TODOS os dias entre

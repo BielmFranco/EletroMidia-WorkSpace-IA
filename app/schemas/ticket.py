@@ -21,6 +21,21 @@ def _limpar(valor: str | None) -> str | None:
     return valor or None
 
 
+def _uf(valor: str | None) -> str | None:
+    """Normaliza a UF: duas letras maiúsculas. Valor fora disso é recusado.
+
+    A planilha escreve "PE", "pr", " SP "; o filtro precisa de uma forma só,
+    senão "PE" e "pe" viram dois estados diferentes na lista.
+    """
+    valor = _limpar(valor)
+    if valor is None:
+        return None
+    valor = valor.upper()
+    if len(valor) != 2 or not valor.isalpha():
+        raise ValueError(f"Estado inválido: {valor!r}. Use a sigla, como PE ou SP.")
+    return valor
+
+
 def _ajustar_periodo(dados):
     """Normaliza o par início/fim do serviço antes de qualquer consulta.
 
@@ -55,6 +70,7 @@ class TicketCriar(BaseModel):
     category: str | None = None
     installer: str | None = None
     tower: str | None = None
+    state: str | None = None
     # Período do serviço. Ver `_periodo_coerente`: uma data só vale por um dia.
     start_date: date | None = None
     end_date: date | None = None
@@ -73,11 +89,21 @@ class TicketCriar(BaseModel):
         return valor
 
     @field_validator(
-        "description", "assignee", "category", "external_id", "installer", "tower"
+        "description",
+        "assignee",
+        "category",
+        "external_id",
+        "installer",
+        "tower",
     )
     @classmethod
     def _opcionais(cls, valor: str | None) -> str | None:
         return _limpar(valor)
+
+    @field_validator("state")
+    @classmethod
+    def _estado(cls, valor: str | None) -> str | None:
+        return _uf(valor)
 
     @model_validator(mode="after")
     def _periodo_coerente(self) -> "TicketCriar":
@@ -107,6 +133,7 @@ class TicketEditar(BaseModel):
     category: str | None = None
     installer: str | None = None
     tower: str | None = None
+    state: str | None = None
     start_date: date | None = None
     end_date: date | None = None
 
@@ -124,6 +151,11 @@ class TicketEditar(BaseModel):
     @classmethod
     def _opcionais(cls, valor: str | None) -> str | None:
         return _limpar(valor)
+
+    @field_validator("state")
+    @classmethod
+    def _estado(cls, valor: str | None) -> str | None:
+        return _uf(valor)
 
     @model_validator(mode="after")
     def _periodo_coerente(self) -> "TicketEditar":

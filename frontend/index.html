@@ -160,6 +160,7 @@
               <select id="kanban-empresa" class="kanban-prioridade" hidden></select>
               <select id="kanban-categoria" class="kanban-prioridade" hidden></select>
               <select id="kanban-torre" class="kanban-prioridade" hidden></select>
+              <select id="kanban-estado" class="kanban-prioridade" hidden></select>
               <label class="kanban-data">
                 <span>De</span>
                 <input type="date" id="kanban-de" />
@@ -271,6 +272,11 @@
                 <h4>Linhas recusadas</h4>
                 <ul id="imp-rejeitados-lista"></ul>
               </div>
+              <div class="imp-rejeitados" id="imp-atualizados" hidden>
+                <h4>Cards que já existem</h4>
+                <p class="nota" id="imp-atualizados-resumo"></p>
+                <ul id="imp-atualizados-lista"></ul>
+              </div>
               <div class="imp-rejeitados" id="imp-ignorados" hidden>
                 <h4>Situações sem coluna correspondente</h4>
                 <p class="nota">
@@ -303,8 +309,9 @@
             <div class="dash-tiles" id="analytics-tiles"></div>
             <div class="dash-grade">
               <div class="cartao dash-bloco">
-                <h3>Lead time — criado até concluído (dias)</h3>
+                <h3>Lead time — início do serviço até a conclusão (dias)</h3>
                 <div class="barras" id="analytics-leadtime"></div>
+                <p class="nota" id="analytics-base" hidden></p>
               </div>
               <div class="cartao dash-bloco">
                 <h3>Concluídas por dia</h3>
