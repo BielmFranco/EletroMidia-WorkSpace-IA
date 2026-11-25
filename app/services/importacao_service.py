@@ -17,6 +17,7 @@ ticket não excluído, e também a segunda ocorrência dentro do próprio arquiv
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
@@ -30,7 +31,12 @@ from app.importacao import normalizacao
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.importacao import MapeamentoColunas
 from app.schemas.ticket import TicketCriar
-from app.services import ticket_service
+from app.services import kanban_service, ticket_service
+
+# Quantos valores distintos de status a tela aceita mostrar para o usuário
+# ligar um a um. Acima disso, a coluna escolhida provavelmente não é status
+# (um identificador, por exemplo) e a tela diz isso em vez de travar.
+MAX_VALORES_STATUS = 40
 
 
 @dataclass(frozen=True)
@@ -48,6 +54,10 @@ class PreviaImportacao:
     validos: list[TicketCriar] = field(default_factory=list)
     rejeitados: list[LinhaRejeitada] = field(default_factory=list)
     duplicados: list[int] = field(default_factory=list)
+    # Valores da coluna de status que não casaram com nenhuma coluna do quadro,
+    # e quantas linhas trouxeram cada um. Essas linhas entram, mas na primeira
+    # coluna — a tela avisa antes de o usuário confirmar.
+    status_ignorados: Counter[str] = field(default_factory=Counter)
 
     @property
     def total(self) -> int:
@@ -83,10 +93,43 @@ def _indices(tabela: TabelaPlanilha, mapa: MapeamentoColunas) -> dict[str, int]:
     return posicao
 
 
+def _destinos(sessao: Session) -> dict[str, int]:
+    """Nome normalizado de cada coluna do quadro para o seu id."""
+    return {
+        normalizacao.chave(coluna.name): coluna.id
+        for coluna in kanban_service.listar_colunas(sessao)
+    }
+
+
+def _coluna_destino(
+    bruto: str, mapa: MapeamentoColunas, destinos: dict[str, int]
+) -> int | None:
+    """Resolve o texto da coluna de status para um id de coluna do quadro.
+
+    Procura primeiro no `status_map` que o usuário montou na tela; sem entrada
+    lá, tenta o próprio valor da célula como nome de coluna (planilha que já
+    escreve "Em andamento" não precisa de mapa). Nada encontrado devolve None:
+    a linha entra na primeira coluna e o valor é contado para a tela avisar.
+    """
+    alvo = bruto
+    if mapa.status_map:
+        # O mapa vem da tela com os valores crus como chave; normalizar os dois
+        # lados evita que acento ou caixa diferente perca a entrada.
+        por_chave = {normalizacao.chave(k): v for k, v in mapa.status_map.items()}
+        alvo = por_chave.get(normalizacao.chave(bruto), bruto)
+    return destinos.get(normalizacao.chave(alvo))
+
+
 def _campos_da_linha(
-    linha: list[str | None], mapa: MapeamentoColunas, posicao: dict[str, int]
-) -> dict[str, object]:
+    linha: list[str | None],
+    mapa: MapeamentoColunas,
+    posicao: dict[str, int],
+    destinos: dict[str, int],
+) -> tuple[dict[str, object], str | None]:
     """Monta os campos do ticket a partir de uma linha, já normalizando tipos.
+
+    Devolve também o valor de status que não foi reconhecido, quando houver —
+    quem chama decide o que fazer com ele (aqui: contar e seguir).
 
     Pode levantar DadosInvalidos (prioridade/data inválidas). O título vazio é
     deixado para o schema do ticket recusar, para a mensagem sair padronizada.
@@ -128,7 +171,48 @@ def _campos_da_linha(
     if bruto_data is not None:
         campos["due_date"] = normalizacao.data(bruto_data)
 
-    return campos
+    status_ignorado = None
+    bruto_status = valor(mapa.status) if mapa.status else None
+    if bruto_status:
+        destino = _coluna_destino(bruto_status, mapa, destinos)
+        if destino is None:
+            # Status desconhecido não derruba a demanda: o card existe e vai
+            # para a primeira coluna, mas o valor é devolvido para a contagem.
+            status_ignorado = bruto_status
+        else:
+            campos["status_id"] = destino
+
+    return campos, status_ignorado
+
+
+def valores_da_coluna(
+    tabela: TabelaPlanilha, coluna: str, *, limite: int = MAX_VALORES_STATUS
+) -> tuple[list[tuple[str, int]], int]:
+    """Valores distintos de uma coluna, do mais frequente ao menos, com contagem.
+
+    É o que a tela precisa para o usuário ligar cada situação da planilha a uma
+    coluna do quadro. Agrupa por chave normalizada (acento e caixa não criam
+    valores diferentes) e devolve a grafia que apareceu primeiro. O segundo item
+    do retorno é o total de distintos, que pode ser maior que `limite`.
+    """
+    if coluna not in tabela.cabecalhos:
+        raise DadosInvalidos(f"A planilha não tem a coluna {coluna!r}.")
+    indice = tabela.cabecalhos.index(coluna)
+
+    contagem: Counter[str] = Counter()
+    grafia: dict[str, str] = {}
+    for linha in tabela.linhas:
+        bruto = linha[indice]
+        if not bruto:
+            continue
+        chave = normalizacao.chave(bruto)
+        if not chave:
+            continue
+        contagem[chave] += 1
+        grafia.setdefault(chave, bruto)
+
+    ordenados = [(grafia[c], n) for c, n in contagem.most_common()]
+    return ordenados[:limite], len(ordenados)
 
 
 def preparar(
@@ -137,12 +221,13 @@ def preparar(
     """Valida linha a linha sem gravar. Classifica em válido, rejeitado, duplicado."""
     posicao = _indices(tabela, mapa)
     existentes = _externos_existentes(sessao)
+    destinos = _destinos(sessao) if mapa.status else {}
     vistos_no_arquivo: set[str] = set()
     previa = PreviaImportacao()
 
     for numero, linha in enumerate(tabela.linhas, start=1):
         try:
-            campos = _campos_da_linha(linha, mapa, posicao)
+            campos, status_ignorado = _campos_da_linha(linha, mapa, posicao, destinos)
         except DadosInvalidos as erro:
             previa.rejeitados.append(LinhaRejeitada(numero, str(erro)))
             continue
@@ -161,6 +246,8 @@ def preparar(
             continue
 
         previa.validos.append(ticket)
+        if status_ignorado is not None:
+            previa.status_ignorados[status_ignorado] += 1
         if isinstance(externo, str):
             vistos_no_arquivo.add(externo)
 

@@ -105,6 +105,7 @@ const CAMPOS_IMPORTACAO = [
   { chave: "due_date", rotulo: "Prazo", palavras: ["prazo", "data", "vencimento", "due"] },
   { chave: "assignee", rotulo: "Responsável", palavras: ["responsavel", "assignee", "owner", "resp"] },
   { chave: "category", rotulo: "Categoria", palavras: ["categoria", "category", "tipo"] },
+  { chave: "status", rotulo: "Situação (define a coluna)", palavras: ["status", "situacao", "etapa", "fase", "andamento"] },
   { chave: "description", rotulo: "Descrição", palavras: ["descricao", "description", "detalhe", "obs"] },
   { chave: "external_id", rotulo: "ID externo (dedup)", palavras: ["id", "ext", "external", "codigo", "chave"] },
 ];
@@ -113,6 +114,11 @@ const arquivo = { nome: null, conteudo_b64: null, cabecalhos: [] };
 let presetMapa = null; // mapa do preset reconhecido (traz o priority_map)
 
 const el = (id) => document.getElementById(id);
+
+/** Mesma chave de comparação do backend: sem acento, só alfanumérico. */
+function chaveValor(texto) {
+  return semAcento(texto).replace(/[^a-z0-9]/g, "");
+}
 
 function semAcento(texto) {
   return texto.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -173,6 +179,10 @@ function montarSelect(campo) {
   }
 
   select.value = adivinharColuna(campo);
+  if (campo.chave === "status") {
+    // Trocar a coluna de situação muda os valores do de/para: recarrega.
+    select.addEventListener("change", carregarValoresStatus);
+  }
   return select;
 }
 
@@ -189,6 +199,83 @@ function montarMapeamento() {
   el("imp-mapeamento").hidden = false;
 }
 
+/** O select de um campo do mapeamento, pelo nome do campo. */
+function selectDoCampo(campo) {
+  return el("imp-campos").querySelector(`select[data-campo="${campo}"]`);
+}
+
+/** Monta um select com as colunas do quadro para uma situação da planilha. */
+function montarSelectColuna(valor, colunas) {
+  const select = document.createElement("select");
+  select.dataset.valor = valor;
+
+  const vazio = document.createElement("option");
+  vazio.value = "";
+  vazio.textContent = "— primeira coluna —";
+  select.append(vazio);
+
+  for (const nome of colunas) {
+    const opcao = document.createElement("option");
+    opcao.value = nome;
+    opcao.textContent = nome;
+    select.append(opcao);
+  }
+
+  // Pré-seleciona quando a planilha já escreve o nome da coluna ("Concluído"),
+  // ou quando um preset trouxe o de/para pronto.
+  const doPreset = presetMapa?.status_map?.[valor];
+  const igual = colunas.find((n) => chaveValor(n) === chaveValor(valor));
+  select.value = doPreset ?? igual ?? "";
+  return select;
+}
+
+/** Busca os valores distintos da coluna de situação e monta o de/para. */
+async function carregarValoresStatus() {
+  const box = el("imp-status-box");
+  const mapaDePara = el("imp-status-mapa");
+  mapaDePara.textContent = "";
+  box.hidden = true;
+
+  const coluna = selectDoCampo("status")?.value;
+  if (!coluna || !arquivo.conteudo_b64) return;
+
+  let dados;
+  try {
+    dados = await api("/importacoes/valores", {
+      method: "POST",
+      body: JSON.stringify({
+        nome: arquivo.nome,
+        conteudo_b64: arquivo.conteudo_b64,
+        coluna,
+      }),
+    });
+  } catch (erro) {
+    mostrarErroImp(`Não foi possível ler os valores de "${coluna}": ${erro.message}`);
+    return;
+  }
+
+  if (!dados.valores.length) {
+    el("imp-status-nota").textContent =
+      `A coluna "${coluna}" está vazia em todas as linhas. Todos os cards entram na primeira coluna do quadro.`;
+    box.hidden = false;
+    return;
+  }
+
+  for (const item of dados.valores) {
+    const dt = document.createElement("dt");
+    dt.textContent = `${item.valor} (${item.linhas})`;
+    const dd = document.createElement("dd");
+    dd.append(montarSelectColuna(item.valor, dados.colunas_kanban));
+    mapaDePara.append(dt, dd);
+  }
+
+  const sobrando = dados.distintos - dados.valores.length;
+  el("imp-status-nota").textContent = sobrando
+    ? `A coluna "${coluna}" tem ${dados.distintos} valores diferentes; aparecem os ${dados.valores.length} mais frequentes. Os demais entram na primeira coluna.`
+    : `Entre parênteses, quantas linhas trazem cada situação. O que ficar em "primeira coluna" entra no começo do quadro.`;
+  box.hidden = false;
+}
+
 /** Lê os selects e monta o objeto de mapeamento para a API. */
 function lerMapa() {
   const mapa = {};
@@ -199,6 +286,13 @@ function lerMapa() {
   // o mapa de valores (ex.: "Vencido" -> crítica).
   if (presetMapa?.priority_map && mapa.priority === presetMapa.priority) {
     mapa.priority_map = presetMapa.priority_map;
+  }
+  if (mapa.status) {
+    const dePara = {};
+    for (const select of el("imp-status-mapa").querySelectorAll("select")) {
+      if (select.value) dePara[select.dataset.valor] = select.value;
+    }
+    if (Object.keys(dePara).length) mapa.status_map = dePara;
   }
   return mapa;
 }
@@ -225,6 +319,9 @@ async function analisar() {
     arquivo.cabecalhos = dados.cabecalhos;
     montarMapeamento();
     aplicarPreset(dados.preset);
+    // Trocar valores programaticamente não dispara `change`: pede o de/para à
+    // mão, já que o palpite (ou o preset) pode ter escolhido a coluna.
+    await carregarValoresStatus();
   } catch (erro) {
     mostrarErroImp(`Não foi possível ler o arquivo: ${erro.message}`);
   }
@@ -276,6 +373,19 @@ function montarResumo(previa) {
   } else {
     caixa.hidden = true;
   }
+
+  // Situações que não casaram com coluna nenhuma: dizer antes de gravar, não
+  // deixar o usuário descobrir no quadro.
+  const ignorados = previa.status_ignorados ?? [];
+  const caixaIgn = el("imp-ignorados");
+  const listaIgn = el("imp-ignorados-lista");
+  listaIgn.textContent = "";
+  for (const item of ignorados) {
+    const li = document.createElement("li");
+    li.textContent = `${item.valor}: ${item.linhas} card(s)`;
+    listaIgn.append(li);
+  }
+  caixaIgn.hidden = ignorados.length === 0;
 
   el("imp-importar").disabled = previa.validos === 0;
 }
