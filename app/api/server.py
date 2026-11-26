@@ -36,6 +36,7 @@ from app.importacao import leitor, normalizacao, presets
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.backup import PedidoRestauracao
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao, PedidoValores
+from app.schemas.kanban import ColunaMover, ColunaNome
 from app.schemas.ticket import (
     PedidoExclusaoLote,
     TicketCriar,
@@ -440,6 +441,102 @@ def criar_app(
                     }
                 )
             return {"colunas": resultado}
+
+    # --- Colunas do quadro --------------------------------------------------
+    # O quadro era fixo nas cinco colunas semeadas. Daqui o usuário monta o
+    # fluxo dele. A coluna de maior posição é a que marca conclusão, e a tela
+    # diz isso: criar uma coluna no fim muda qual é.
+
+    def _coluna_json(coluna: models.ColunaKanban, cards: int) -> dict:
+        return {
+            "id": coluna.id,
+            "name": coluna.name,
+            "position": coluna.position,
+            "cards": cards,
+        }
+
+    @api.get("/colunas")
+    async def colunas() -> dict:
+        """Colunas do quadro com quantos cards cada uma segura.
+
+        A contagem aqui inclui os cards na lixeira, ao contrário da do quadro:
+        é ela que diz quantos precisam de destino antes de excluir a coluna.
+        """
+        with fabrica_sessao() as sessao:
+            itens = kanban_service.listar_colunas(sessao)
+            return {
+                "itens": [
+                    _coluna_json(c, kanban_service.contar_cards(sessao, c.id))
+                    for c in itens
+                ],
+                "limite": kanban_service.LIMITE_COLUNAS,
+            }
+
+    @api.post("/colunas", status_code=status.HTTP_201_CREATED)
+    async def criar_coluna(dados: ColunaNome) -> dict:
+        """Cria uma coluna no fim do quadro."""
+        with fabrica_sessao() as sessao:
+            try:
+                coluna = kanban_service.criar_coluna(sessao, dados.nome)
+            except DadosInvalidos as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
+                ) from erro
+            except OperacaoNaoPermitida as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=str(erro)
+                ) from erro
+            return _coluna_json(coluna, 0)
+
+    @api.patch("/colunas/{coluna_id}")
+    async def renomear_coluna(coluna_id: int, dados: ColunaNome) -> dict:
+        """Renomeia a coluna. Nenhum card se mexe."""
+        with fabrica_sessao() as sessao:
+            try:
+                coluna = kanban_service.renomear_coluna(sessao, coluna_id, dados.nome)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            except DadosInvalidos as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
+                ) from erro
+            except OperacaoNaoPermitida as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=str(erro)
+                ) from erro
+            return _coluna_json(coluna, kanban_service.contar_cards(sessao, coluna.id))
+
+    @api.post("/colunas/{coluna_id}/mover")
+    async def mover_coluna(coluna_id: int, destino: ColunaMover) -> dict:
+        """Reordena o quadro pondo a coluna no índice dado."""
+        with fabrica_sessao() as sessao:
+            try:
+                colunas = kanban_service.mover_coluna(
+                    sessao, coluna_id, destino.posicao
+                )
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            return {"itens": [{"id": c.id, "name": c.name} for c in colunas]}
+
+    @api.delete("/colunas/{coluna_id}")
+    async def excluir_coluna(coluna_id: int, destino: int | None = None) -> dict:
+        """Exclui a coluna. Com card dentro, exige para onde eles vão."""
+        with fabrica_sessao() as sessao:
+            try:
+                movidos = kanban_service.excluir_coluna(sessao, coluna_id, destino)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            except OperacaoNaoPermitida as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=str(erro)
+                ) from erro
+            return {"id": coluna_id, "movidos": movidos}
 
     @api.get("/filtros")
     async def filtros() -> dict:

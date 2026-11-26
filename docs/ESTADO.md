@@ -95,7 +95,6 @@ planilha**. A prévia diz quantos cards mudam de coluna antes do clique.
 | # | Item | Hoje |
 |---|---|---|
 | C1 | Configurações só mostra, não muda nada | ligar/desligar IA, retenção de backup e pasta são só leitura |
-| C3 | Colunas do Kanban são fixas | as 5 padrão; renomear/criar só no banco |
 | C4 | A suíte não cobre a janela | já houve processo vivo, servidor no ar e janela em branco |
 
 ### Bloco D — distribuição
