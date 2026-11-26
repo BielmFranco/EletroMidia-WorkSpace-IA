@@ -36,7 +36,12 @@ from app.importacao import leitor, normalizacao, presets
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.backup import PedidoRestauracao
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao, PedidoValores
-from app.schemas.ticket import TicketCriar, TicketEditar, TicketMover
+from app.schemas.ticket import (
+    PedidoExclusaoLote,
+    TicketCriar,
+    TicketEditar,
+    TicketMover,
+)
 from app.ia.modelo import GeminiModelo
 from app.schemas.ia import MensagemEntrada
 from app.services import (
@@ -318,6 +323,7 @@ def criar_app(
         categoria: str | None = None,
         torre: str | None = None,
         estado: str | None = None,
+        importacao: int | None = None,
         de: str | None = None,
         ate: str | None = None,
     ) -> list:
@@ -362,6 +368,11 @@ def criar_app(
             if valor and valor.strip():
                 extras.append(coluna == valor.strip())
 
+        # Filtrar pela importação de origem é o que torna possível desfazer um
+        # arquivo inteiro: filtra e manda tudo para a lixeira de uma vez.
+        if importacao is not None:
+            extras.append(Ticket.source_import_id == importacao)
+
         # Período por interseção: uma obra de 16/11 a 27/11 aparece numa
         # consulta do dia 20. `start_date BETWEEN de AND ate` deixaria de fora
         # justamente os serviços longos. Card sem data fica fora do resultado
@@ -383,6 +394,7 @@ def criar_app(
         categoria: str | None = None,
         torre: str | None = None,
         estado: str | None = None,
+        importacao: int | None = None,
         de: str | None = None,
         ate: str | None = None,
     ) -> dict:
@@ -400,6 +412,7 @@ def criar_app(
             categoria=categoria,
             torre=torre,
             estado=estado,
+            importacao=importacao,
             de=de,
             ate=ate,
         )
@@ -457,6 +470,88 @@ def criar_app(
                 "torres": distintos(Ticket.tower),
                 "estados": distintos(Ticket.state),
             }
+
+    @api.get("/importacoes")
+    async def listar_importacoes() -> dict:
+        """Importações já feitas, da mais recente para a mais antiga.
+
+        Alimenta o filtro "veio desta importação", que é como se desfaz um
+        arquivo inteiro sem precisar achar os cards um a um.
+        """
+        with fabrica_sessao() as sessao:
+            linhas = sessao.scalars(
+                select(models.Importacao).order_by(models.Importacao.id.desc())
+            ).all()
+            vivos = dict(
+                sessao.execute(
+                    select(Ticket.source_import_id, func.count())
+                    .where(
+                        Ticket.excluido_em.is_(None),
+                        Ticket.source_import_id.is_not(None),
+                    )
+                    .group_by(Ticket.source_import_id)
+                ).all()
+            )
+            return {
+                "itens": [
+                    {
+                        "id": i.id,
+                        "arquivo": i.filename,
+                        "quando": i.imported_at.isoformat(),
+                        "criados": i.records_count,
+                        # Quantos daquela importação ainda estão no quadro: é o
+                        # número que some se o usuário mandar tudo para a lixeira.
+                        "no_quadro": vivos.get(i.id, 0),
+                    }
+                    for i in linhas
+                ]
+            }
+
+    @api.post("/tickets/excluir-em-lote")
+    async def excluir_em_lote(
+        pedido: PedidoExclusaoLote,
+        busca: str | None = None,
+        prioridade: str | None = None,
+        instalador: str | None = None,
+        empresa: str | None = None,
+        categoria: str | None = None,
+        torre: str | None = None,
+        estado: str | None = None,
+        importacao: int | None = None,
+        de: str | None = None,
+        ate: str | None = None,
+    ) -> dict:
+        """Manda para a lixeira todos os cards que batem no filtro.
+
+        O corpo traz quantos cards o usuário viu na tela. Se o quadro mudou
+        desde então, a rota recusa em vez de excluir um conjunto diferente do
+        que foi confirmado.
+        """
+        extras = _filtros_busca(
+            busca,
+            prioridade,
+            instalador=instalador,
+            empresa=empresa,
+            categoria=categoria,
+            torre=torre,
+            estado=estado,
+            importacao=importacao,
+            de=de,
+            ate=ate,
+        )
+        with fabrica_sessao() as sessao:
+            total = ticket_service.contar_vivos_com(sessao, extras)
+            if total != pedido.esperado:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"O quadro mudou: agora são {total} card(s), e você "
+                        f"confirmou {pedido.esperado}. Confira o filtro e "
+                        "tente de novo."
+                    ),
+                )
+            excluidos = ticket_service.excluir_em_lote(sessao, extras)
+        return {"excluidos": excluidos}
 
     # --- Agenda do instalador -----------------------------------------------
 

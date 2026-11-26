@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.database.models import Prioridade
 
@@ -108,6 +108,19 @@ class TicketCriar(BaseModel):
     @model_validator(mode="after")
     def _periodo_coerente(self) -> "TicketCriar":
         return _ajustar_periodo(self)
+
+
+class PedidoExclusaoLote(BaseModel):
+    """Confirmação de uma exclusão em lote.
+
+    `esperado` é quantos cards a tela mostrou no momento da confirmação. A
+    rota recusa se o número não bater: ninguém deve excluir um conjunto
+    diferente do que viu.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    esperado: int = Field(ge=0)
 
 
 class TicketMover(BaseModel):

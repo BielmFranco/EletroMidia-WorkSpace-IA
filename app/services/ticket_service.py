@@ -10,9 +10,11 @@ Regras que este módulo garante:
 
 from __future__ import annotations
 
+import logging
+
 from datetime import date, datetime, time, timezone
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import OperacaoNaoPermitida, RecursoNaoEncontrado
@@ -22,6 +24,8 @@ from app.schemas.ticket import TicketCriar, TicketEditar
 from app.services import kanban_service
 
 # Rótulos de ação no histórico. Constantes, para não divergir entre chamadas.
+log = logging.getLogger(__name__)
+
 ACAO_CRIADO = "criado"
 ACAO_EDITADO = "editado"
 ACAO_MOVIDO = "movido"
@@ -320,6 +324,63 @@ def excluir_ticket(
     _registrar(sessao, ticket, ACAO_EXCLUIDO, origem=origem)
     sessao.commit()
     return ticket
+
+
+def excluir_em_lote(
+    sessao: Session,
+    condicoes: list,
+    *,
+    origem: OrigemAlteracao = OrigemAlteracao.MANUAL,
+) -> int:
+    """Manda para a lixeira todos os tickets vivos que batem nas condições.
+
+    `condicoes` são as mesmas do filtro do quadro, montadas por quem chama.
+    Vazio significa o quadro inteiro — e isso é legítimo: "limpar o quadro" é
+    um caso de uso real, e continua reversível porque vai para a lixeira.
+
+    Em lote de propósito: um laço de ORM com 5.780 cards faria 5.780 UPDATEs e
+    outros tantos INSERTs, um a um. Aqui são duas instruções. O histórico é
+    gravado para cada ticket mesmo assim — a trilha de auditoria não pode ter
+    buraco só porque a exclusão foi coletiva.
+    """
+    consulta = select(Ticket.id).where(Ticket.excluido_em.is_(None), *condicoes)
+    ids = list(sessao.scalars(consulta))
+    if not ids:
+        return 0
+
+    instante = _agora()
+    sessao.execute(
+        update(Ticket).where(Ticket.id.in_(ids)).values(excluido_em=instante)
+    )
+    sessao.execute(
+        insert(models.HistoricoTicket),
+        [
+            {
+                "ticket_id": ticket_id,
+                "action": ACAO_EXCLUIDO,
+                "source": origem,
+                "changed_at": instante,
+            }
+            for ticket_id in ids
+        ],
+    )
+    sessao.commit()
+    # O UPDATE em conjunto passa por fora do ORM: os objetos que a sessão já
+    # tinha em memória continuariam dizendo que estão no quadro. Sem isto,
+    # quem reusa a mesma sessão depois lê um estado que não existe mais.
+    sessao.expire_all()
+    log.info("Exclusão em lote: %s card(s) para a lixeira", len(ids))
+    return len(ids)
+
+
+def contar_vivos_com(sessao: Session, condicoes: list) -> int:
+    """Quantos cards vivos batem nas condições. É o número que a tela mostra."""
+    total = sessao.scalar(
+        select(func.count())
+        .select_from(Ticket)
+        .where(Ticket.excluido_em.is_(None), *condicoes)
+    )
+    return int(total or 0)
 
 
 # --- Lixeira ----------------------------------------------------------------
