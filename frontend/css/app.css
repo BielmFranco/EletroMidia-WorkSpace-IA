@@ -644,6 +644,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  /* Âncora da barra flutuante do modo de seleção. */
+  position: relative;
 }
 
 .kanban-barra {
@@ -1543,62 +1545,130 @@ body {
 
 /* ---------- Modo de seleção ---------- */
 
+/* A barra flutua sobre o quadro, como a do WhatsApp: entrar no modo não pode
+   empurrar o filtro nem encolher o quadro. O `position: relative` da view é
+   o que a prende ao Kanban em vez de à janela. */
 .selecao-barra {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
+  /* Sem `max-content` a barra, por estar posicionada, encolhe até o espaço
+     disponível e quebra em duas linhas — e uma pílula de duas linhas fica
+     torta. Assim ela só quebra quando a janela é mesmo estreita. */
+  width: max-content;
+  max-width: calc(100% - 32px);
   flex-wrap: wrap;
-  margin-top: 10px;
-  padding: 10px 14px;
-  border: 1px solid var(--brand);
-  border-radius: var(--raio-pequeno);
-  background: var(--brand-soft);
+  justify-content: center;
+  padding: 7px 8px 7px 16px;
+  border: 1px solid var(--border-forte);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+
+.selecao-contagem {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-2);
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Botão de barra: sem moldura, para a ação destrutiva ser a única com cor. */
+.botao-discreto {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+  padding: 7px 12px;
+  font-size: 12.5px;
+}
+
+.botao-discreto:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.selecao-barra .botao-perigo {
+  padding: 7px 14px;
+  font-size: 12.5px;
+}
+
+/* O "Selecionar" fica onde estava, só que pressionado: sumir com ele
+   reposicionaria a barra de filtros inteira. */
+.botao-ativo {
+  border-color: var(--brand);
   color: var(--brand-ink);
+  background: var(--brand-soft);
 }
 
-.selecao-barra strong {
-  font-size: 13px;
-  font-weight: 600;
-  margin-right: auto;
+/* A bolinha fica AO LADO do card, não dentro: o card segue com a cara de
+   sempre e o alvo do clique é visível antes do clique. */
+.card-linha {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
 }
 
-/* O card deixa de ser arrastável e vira alvo de clique. */
-.card.selecionavel {
-  cursor: pointer;
-  padding-left: 34px;
-  position: relative;
+.card-linha .card {
+  flex: 1;
+  min-width: 0;
 }
 
 .card-marca {
-  position: absolute;
-  left: 10px;
-  top: 14px;
-  width: 16px;
-  height: 16px;
+  flex: none;
+  position: relative;
+  margin-top: 13px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
   border: 2px solid var(--border-forte);
   border-radius: 50%;
   background: var(--surface-2);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
 }
 
-.card.selecionado {
-  border-color: var(--brand);
-  background: var(--brand-soft);
+.card-marca:hover {
+  border-color: var(--brand-ink);
 }
 
-.card.selecionado .card-marca {
+.card-marca:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 2px;
+}
+
+.card-marca[aria-pressed="true"] {
   border-color: var(--brand);
   background: var(--brand);
 }
 
 /* O "tique" dentro da bolinha marcada. */
-.card.selecionado .card-marca::after {
+.card-marca[aria-pressed="true"]::after {
   content: "";
   position: absolute;
-  left: 4px;
-  top: 0;
+  left: 5px;
+  top: 1px;
   width: 4px;
   height: 9px;
-  border: solid var(--surface);
+  border: solid var(--brand-contrast);
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
+}
+
+/* O card deixa de ser arrastável e vira alvo de clique. */
+.card.selecionavel {
+  cursor: pointer;
+}
+
+/* Marcado é um realce, não uma troca de cor: o quadro continua legível com
+   metade dos cards selecionados. */
+.card.selecionado {
+  border-color: var(--brand);
+  border-left-color: var(--brand);
+  background: var(--surface-2);
 }

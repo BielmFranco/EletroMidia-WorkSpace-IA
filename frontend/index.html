@@ -179,28 +179,42 @@
               <span class="kanban-achados" id="kanban-achados" hidden></span>
             </div>
 
-            <!-- Aparece só no modo de seleção, como a barra que o WhatsApp
-                 mostra quando você marca mensagens. -->
-            <div class="selecao-barra" id="selecao-barra" hidden>
-              <strong id="selecao-contagem">Nenhum card selecionado</strong>
-              <button class="botao" type="button" id="selecao-todos">
-                Selecionar todos
-              </button>
-              <button class="botao" type="button" id="selecao-filtro" hidden></button>
-              <button class="botao botao-perigo" type="button" id="selecao-excluir" disabled>
-                Enviar para a lixeira
-              </button>
-              <button class="botao" type="button" id="selecao-cancelar">
-                Cancelar
-              </button>
-            </div>
-            <p class="imp-erro" id="kanban-lote-erro" hidden></p>
             <button class="botao botao-primario" id="btn-novo-card" type="button">
               + Novo card
             </button>
           </div>
           <p class="imp-erro" id="kanban-erro" hidden></p>
+          <p class="imp-erro" id="kanban-lote-erro" hidden></p>
           <div class="quadro" id="quadro" aria-label="Quadro Kanban"></div>
+
+          <!-- Barra do modo de seleção. Flutua sobre o quadro, como a que o
+               WhatsApp mostra ao marcar mensagens: aparecer e sumir não pode
+               empurrar o filtro nem encolher o quadro. -->
+          <div class="selecao-barra" id="selecao-barra" hidden>
+            <span class="selecao-contagem" id="selecao-contagem">
+              Toque na bolinha dos cards
+            </span>
+            <button class="botao botao-discreto" type="button" id="selecao-todos">
+              Selecionar todos
+            </button>
+            <button
+              class="botao botao-discreto"
+              type="button"
+              id="selecao-filtro"
+              hidden
+            ></button>
+            <button
+              class="botao botao-perigo"
+              type="button"
+              id="selecao-excluir"
+              disabled
+            >
+              Enviar para a lixeira
+            </button>
+            <button class="botao botao-discreto" type="button" id="selecao-cancelar">
+              Cancelar
+            </button>
+          </div>
 
           <dialog class="dialogo" id="dialogo-card">
             <form class="form-card" id="form-card">
