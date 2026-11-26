@@ -62,7 +62,7 @@ function mostrarView(nome) {
     carregarOpcoesFiltro();
     carregarKanban();
   }
-  if (nome === "agenda") carregarInstaladores();
+  if (nome === "agenda") abrirAgenda();
   if (nome === "dashboard") carregarDashboard();
   if (nome === "analytics") carregarAnalytics();
   // O aviso verde é o resultado da última ação, não um estado da tela: reabrir
@@ -2130,12 +2130,21 @@ function ligarLixeira() {
   el("lix-esvaziar")?.addEventListener("click", cliqueEsvaziar);
 }
 
-// ---------- Agenda do instalador ----------
-// Responde "em quais dias existe obra registrada", e nunca "em quais dias ele
-// está livre": o sistema não conhece férias, folga, feriado nem serviço
-// combinado fora da planilha. Uma obra ocupa todos os dias do seu período.
+// ---------- Agenda ----------
+// Responde "em quais dias existe obra registrada", e nunca "em quais dias
+// alguém está livre": o sistema não conhece férias, folga, feriado nem
+// serviço combinado fora da planilha. Uma obra ocupa todos os dias do seu
+// período, e a agenda não tem hora porque a planilha não tem.
+//
+// A tela abre com a semana inteira montada. Escolher instalador, data inicial
+// e data final só para ver uma linha de cada vez era trabalho de planilha: a
+// pergunta real ("quem está onde nesta semana?") agora se responde olhando.
 
 const DIAS_SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const MES_CURTO = [
+  "jan", "fev", "mar", "abr", "mai", "jun",
+  "jul", "ago", "set", "out", "nov", "dez",
+];
 
 /** Data ISO para "seg 16/11", sem passar por fuso horário. */
 function rotuloDia(iso) {
@@ -2150,131 +2159,439 @@ function isoHoje(somaDias = 0) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-async function carregarInstaladores() {
-  const select = el("agenda-instalador");
-  if (!select) return;
-  if (!el("agenda-de").value) {
-    el("agenda-de").value = isoHoje();
-    el("agenda-ate").value = isoHoje(29);
-  }
-
-  let dados;
-  try {
-    dados = await api("/agenda/instaladores");
-  } catch (erro) {
-    mostrarErroAgenda(`Não foi possível ler os instaladores: ${erro.message}`);
-    return;
-  }
-
-  const anterior = select.value;
-  select.textContent = "";
-  if (!dados.itens.length) {
-    const vazio = document.createElement("option");
-    vazio.value = "";
-    vazio.textContent = "Nenhum instalador importado ainda";
-    select.append(vazio);
-    el("agenda-dias").textContent = "";
-    el("agenda-resumo").textContent =
-      "Nenhuma obra tem instalador preenchido. Importe uma planilha com a coluna de instalador.";
-    el("agenda-resumo").hidden = false;
-    return;
-  }
-  for (const item of dados.itens) {
-    const opcao = document.createElement("option");
-    opcao.value = item.nome;
-    opcao.textContent = `${item.nome} (${item.obras})`;
-    select.append(opcao);
-  }
-  if (dados.itens.some((i) => i.nome === anterior)) select.value = anterior;
-  await carregarAgenda();
+function somarDias(iso, quantos) {
+  const [ano, mes, dia] = iso.split("-").map(Number);
+  const d = new Date(ano, mes - 1, dia + quantos);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+
+function diaDoMes(iso) {
+  return Number(iso.split("-")[2]);
+}
+
+function mesCurto(iso) {
+  return MES_CURTO[Number(iso.split("-")[1]) - 1];
+}
+
+// Estado da tela. Fica aqui e não na URL porque a janela é local e não tem
+// histórico de navegação para preservar.
+let semanaDe = null; // segunda-feira da semana mostrada
+let agruparPor = "instalador";
+let dadosSemana = null;
+let pedidoSemana = 0; // descarta resposta de consulta que já foi substituída
 
 function mostrarErroAgenda(mensagem) {
   el("agenda-erro").textContent = mensagem;
   el("agenda-erro").hidden = false;
 }
 
-function montarDiaAgenda(dia) {
-  const li = document.createElement("li");
-  li.className = "agenda-dia";
-  if (dia.fim_de_semana) li.classList.add("fds");
-  if (!dia.obras.length) li.classList.add("vazio");
-
-  const data = document.createElement("span");
-  data.className = "agenda-data";
-  data.textContent = rotuloDia(dia.data);
-  li.append(data);
-
-  const obras = document.createElement("div");
-  obras.className = "agenda-obras";
-  if (!dia.obras.length) {
-    const nada = document.createElement("span");
-    nada.className = "agenda-sem";
-    // "Sem obra registrada", nunca "livre": ver o comentário no topo da seção.
-    nada.textContent = "sem obra registrada";
-    obras.append(nada);
-  } else {
-    for (const obra of dia.obras) {
-      const item = document.createElement("span");
-      item.className = "agenda-obra";
-      const torre = obra.tower ? ` — ${obra.tower}` : "";
-      item.textContent = `${obra.title}${torre}`;
-      item.title = `${textoPeriodo(obra.start_date, obra.end_date)}${obra.assignee ? ` · ${obra.assignee}` : ""}`;
-      obras.append(item);
-    }
-  }
-  li.append(obras);
-  return li;
+function paramsSemana() {
+  const p = new URLSearchParams();
+  if (semanaDe) p.set("de", semanaDe);
+  p.set("agrupar", agruparPor);
+  const inst = el("agenda-instalador")?.value;
+  const emp = el("agenda-empresa")?.value;
+  if (inst) p.set("instalador", inst);
+  if (emp) p.set("empresa", emp);
+  return p;
 }
 
-// Trocar instalador e período em sequência dispara duas consultas. Se a
-// primeira responder depois da segunda, a tela mostra a lista antiga com o
-// resumo novo. O contador descarta tudo que não for a consulta mais recente.
-let pedidoAgenda = 0;
+// --- Cabeçalho: o período e a navegação ------------------------------------
 
-async function carregarAgenda() {
-  const meu = ++pedidoAgenda;
-  const instalador = el("agenda-instalador")?.value;
-  const lista = el("agenda-dias");
-  el("agenda-erro").hidden = true;
-  if (!instalador) {
-    lista.textContent = "";
+function escreverPeriodo(dados) {
+  const de = dados.de;
+  const ate = dados.ate;
+  const mesmoMes = mesCurto(de) === mesCurto(ate);
+  const texto = mesmoMes
+    ? `${diaDoMes(de)} – ${diaDoMes(ate)} de ${mesCurto(ate)}`
+    : `${diaDoMes(de)} ${mesCurto(de)} – ${diaDoMes(ate)} ${mesCurto(ate)}`;
+  el("agenda-periodo").textContent = texto;
+}
+
+// --- Visão geral: o que a tela diz antes de qualquer clique ----------------
+
+function montarTileAgenda(valor, rotulo, estado) {
+  const tile = document.createElement("div");
+  tile.className = "ag-tile";
+  if (estado) tile.classList.add(`ag-tile-${estado}`);
+  const n = document.createElement("strong");
+  n.className = "ag-tile-valor";
+  n.textContent = valor;
+  const r = document.createElement("span");
+  r.className = "ag-tile-rotulo";
+  r.textContent = rotulo;
+  tile.append(n, r);
+  return tile;
+}
+
+function montarVisaoGeral(dados) {
+  const alvo = el("agenda-visao");
+  alvo.textContent = "";
+  const r = dados.resumo;
+
+  alvo.append(montarTileAgenda(r.obras, "obras na semana"));
+  alvo.append(montarTileAgenda(r.pessoas, `${r.rotulo_pessoas} em campo`));
+  alvo.append(
+    montarTileAgenda(
+      r.dia_cheio ? rotuloDia(r.dia_cheio) : "—",
+      r.dia_cheio ? `dia mais cheio · ${r.dia_cheio_obras} obras` : "nenhum dia com obra",
+    ),
+  );
+  // Os dois seguintes só existem quando há o que resolver. Tile zerado vira
+  // ruído e ensina a ignorar a faixa inteira.
+  if (r.sem_responsavel) {
+    alvo.append(
+      montarTileAgenda(
+        r.sem_responsavel,
+        agruparPor === "instalador" ? "sem instalador" : "sem empresa",
+        "alerta",
+      ),
+    );
+  }
+  if (r.conflitos) {
+    alvo.append(montarTileAgenda(r.conflitos, "dias com duas obras", "atencao"));
+  }
+  if (r.sem_data) {
+    alvo.append(montarTileAgenda(r.sem_data, "obras sem data", "atencao"));
+  }
+}
+
+// --- A grade ---------------------------------------------------------------
+
+function montarChipObra(obra, conflito) {
+  const chip = document.createElement("button");
+  chip.type = "button";
+  chip.className = "ag-obra";
+  if (conflito) chip.classList.add("ag-obra-conflito");
+
+  const titulo = document.createElement("span");
+  titulo.className = "ag-obra-titulo";
+  titulo.textContent = obra.title;
+  chip.append(titulo);
+
+  if (obra.tipo) {
+    const tipo = document.createElement("span");
+    tipo.className = "ag-obra-tipo";
+    tipo.textContent = obra.tipo;
+    chip.append(tipo);
+  }
+  const abaixo = [];
+  if (obra.tower) abaixo.push(`Torre ${obra.tower}`);
+  if (obra.state) abaixo.push(obra.state);
+  if (abaixo.length) {
+    const linha = document.createElement("span");
+    linha.className = "ag-obra-meta";
+    linha.textContent = abaixo.join(" · ");
+    chip.append(linha);
+  }
+
+  chip.addEventListener("click", () => abrirObra(obra));
+  return chip;
+}
+
+function montarGrade(dados) {
+  const grade = el("agenda-grade");
+  grade.textContent = "";
+  grade.style.setProperty("--colunas", dados.dias.length);
+
+  // Canto vazio do cabeçalho: a coluna dos nomes não tem título próprio.
+  const canto = document.createElement("div");
+  canto.className = "ag-canto";
+  canto.textContent = agruparPor === "instalador" ? "Instalador" : "Empresa";
+  grade.append(canto);
+
+  for (const dia of dados.dias) {
+    const cabecalho = document.createElement("div");
+    cabecalho.className = "ag-dia";
+    if (dia.fim_de_semana) cabecalho.classList.add("ag-fds");
+    if (dia.hoje) cabecalho.classList.add("ag-hoje");
+
+    const nome = document.createElement("span");
+    nome.className = "ag-dia-nome";
+    nome.textContent = rotuloDia(dia.data).split(" ")[0];
+    const numero = document.createElement("strong");
+    numero.className = "ag-dia-numero";
+    numero.textContent = String(diaDoMes(dia.data)).padStart(2, "0");
+    cabecalho.append(nome, numero);
+
+    if (dia.dia_de_envio) {
+      // A regra da operação é mandar a agenda na quinta. Marcar o dia é o que
+      // o sistema pode fazer com honestidade: ele não envia nada sozinho.
+      const envio = document.createElement("span");
+      envio.className = "ag-dia-envio";
+      envio.textContent = "envio";
+      envio.title = "Dia de enviar a agenda da semana";
+      cabecalho.append(envio);
+    }
+    const carga = document.createElement("span");
+    carga.className = "ag-dia-carga";
+    carga.textContent = dia.obras ? `${dia.obras} obra(s)` : "—";
+    cabecalho.append(carga);
+
+    grade.append(cabecalho);
+  }
+
+  if (!dados.linhas.length) {
+    const vazio = document.createElement("p");
+    vazio.className = "ag-vazio";
+    vazio.textContent =
+      dados.resumo.sem_data > 0
+        ? "Nenhuma obra com data nesta semana. As obras sem data não entram na agenda."
+        : "Nenhuma obra registrada nesta semana.";
+    grade.append(vazio);
     return;
   }
 
-  const p = new URLSearchParams({ instalador });
-  if (el("agenda-de").value) p.set("de", el("agenda-de").value);
-  if (el("agenda-ate").value) p.set("ate", el("agenda-ate").value);
+  for (const linha of dados.linhas) {
+    const pessoa = document.createElement("div");
+    pessoa.className = "ag-pessoa";
+    if (linha.sem_responsavel) pessoa.classList.add("ag-pessoa-alerta");
+    const nome = document.createElement("span");
+    nome.className = "ag-pessoa-nome";
+    nome.textContent = linha.nome;
+    const sub = document.createElement("span");
+    sub.className = "ag-pessoa-carga";
+    sub.textContent = `${linha.obras} obra(s) · ${linha.dias_com_obra} dia(s)`;
+    pessoa.append(nome, sub);
+    grade.append(pessoa);
 
+    for (const celula of linha.celulas) {
+      const caixa = document.createElement("div");
+      caixa.className = "ag-celula";
+      if (celula.conflito) caixa.classList.add("ag-celula-conflito");
+      if (!celula.obras.length) caixa.classList.add("ag-celula-vazia");
+      for (const obra of celula.obras) {
+        caixa.append(montarChipObra(obra, celula.conflito));
+      }
+      grade.append(caixa);
+    }
+  }
+}
+
+// --- Painel da obra --------------------------------------------------------
+
+function linhaDetalhe(rotulo, valor) {
+  if (!valor) return null;
+  const item = document.createElement("div");
+  item.className = "ag-det-linha";
+  const r = document.createElement("span");
+  r.className = "ag-det-rotulo";
+  r.textContent = rotulo;
+  const v = document.createElement("span");
+  v.className = "ag-det-valor";
+  v.textContent = valor;
+  item.append(r, v);
+  return item;
+}
+
+function abrirObra(obra) {
+  el("ag-det-titulo").textContent = obra.title;
+
+  const selos = el("ag-det-selos");
+  selos.textContent = "";
+  if (obra.tipo) {
+    const tipo = document.createElement("span");
+    tipo.className = "ag-det-tipo";
+    tipo.textContent = obra.tipo;
+    selos.append(tipo);
+  }
+  const prio = document.createElement("span");
+  prio.className = `prio prio-${obra.priority}`;
+  prio.textContent = ROTULO_PRIO[obra.priority] ?? obra.priority;
+  selos.append(prio);
+  if (obra.coluna) {
+    const coluna = document.createElement("span");
+    coluna.className = "ag-det-coluna";
+    coluna.textContent = obra.coluna;
+    selos.append(coluna);
+  }
+
+  const corpo = el("ag-det-corpo");
+  corpo.textContent = "";
+  const periodo =
+    obra.start_date === obra.end_date
+      ? rotuloDia(obra.start_date)
+      : `${rotuloDia(obra.start_date)} a ${rotuloDia(obra.end_date)}`;
+  const linhas = [
+    linhaDetalhe("Quando", periodo),
+    linhaDetalhe("Instalador", obra.installer),
+    linhaDetalhe("Empresa", obra.assignee),
+    linhaDetalhe("Torre", obra.tower),
+    linhaDetalhe("Estado", obra.state),
+    linhaDetalhe("Categoria", obra.category),
+    linhaDetalhe("Nº", obra.external_id),
+  ].filter(Boolean);
+  for (const linha of linhas) corpo.append(linha);
+
+  // Leva ao card no quadro, já filtrado. Sem isso o painel seria um beco: dá
+  // a informação e não deixa agir sobre ela.
+  el("ag-det-abrir").onclick = () => {
+    el("ag-det").close();
+    el("kanban-busca").value = obra.external_id || obra.title;
+    mostrarView("kanban");
+    carregarKanban();
+  };
+
+  el("ag-det").showModal();
+}
+
+// --- Carga e ações ---------------------------------------------------------
+
+async function carregarSemana() {
+  const meu = ++pedidoSemana;
+  el("agenda-erro").hidden = true;
   let dados;
   try {
-    dados = await api(`/agenda?${p.toString()}`);
+    dados = await api(`/agenda/semana?${paramsSemana().toString()}`);
   } catch (erro) {
-    if (meu === pedidoAgenda) mostrarErroAgenda(erro.message);
+    if (meu === pedidoSemana) mostrarErroAgenda(erro.message);
     return;
   }
-  if (meu !== pedidoAgenda) return; // chegou atrasada: outra já respondeu
+  if (meu !== pedidoSemana) return; // chegou atrasada; outra já respondeu
 
-  lista.textContent = "";
-  for (const dia of dados.dias) lista.append(montarDiaAgenda(dia));
+  dadosSemana = dados;
+  semanaDe = dados.de;
+  escreverPeriodo(dados);
+  montarVisaoGeral(dados);
+  montarGrade(dados);
+}
 
-  // O número de obras sem data é parte da resposta, não um detalhe: elas não
-  // caem em dia nenhum e fariam a agenda parecer mais vazia do que é.
-  const partes = [
-    `${dados.dias_com_obra} dia(s) com obra de ${dados.dias.length} no período`,
-    `${dados.obras_no_periodo} obra(s) no período`,
+async function carregarListasAgenda() {
+  const pares = [
+    ["agenda-instalador", "/agenda/instaladores", "Todos os instaladores"],
+    ["agenda-empresa", "/agenda/empresas", "Todas as empresas"],
   ];
-  if (dados.sem_data) {
-    partes.push(`${dados.sem_data} obra(s) deste instalador estão sem data e não aparecem aqui`);
+  for (const [id, rota, rotulo] of pares) {
+    const select = el(id);
+    if (!select) continue;
+    let itens = [];
+    try {
+      itens = (await api(rota)).itens;
+    } catch {
+      // Lista é conveniência: sem ela a agenda ainda abre inteira.
+    }
+    const escolhido = select.value;
+    select.textContent = "";
+    const todos = document.createElement("option");
+    todos.value = "";
+    todos.textContent = rotulo;
+    select.append(todos);
+    for (const item of itens) {
+      const opcao = document.createElement("option");
+      opcao.value = item.nome;
+      opcao.textContent = `${item.nome} (${item.obras})`;
+      select.append(opcao);
+    }
+    select.value = escolhido;
+    select.hidden = itens.length === 0;
   }
-  el("agenda-resumo").textContent = partes.join(" · ");
-  el("agenda-resumo").hidden = false;
+}
+
+/** Avisa quando há card sem data mas com a data escrita no título. */
+async function conferirDatasNoTitulo() {
+  const faixa = el("agenda-datas");
+  if (!faixa) return;
+  let cards = 0;
+  try {
+    cards = (await api("/agenda/datas-no-titulo")).cards;
+  } catch {
+    faixa.hidden = true;
+    return;
+  }
+  if (!cards) {
+    faixa.hidden = true;
+    return;
+  }
+  el("agenda-datas-texto").textContent =
+    `${cards} obra(s) estão fora da agenda por não ter data, mas têm a data escrita no título.`;
+  el("agenda-datas-botao").textContent = `Usar a data do título em ${cards}`;
+  faixa.hidden = false;
+}
+
+async function cliquePreencherDatas() {
+  const botao = el("agenda-datas-botao");
+  botao.disabled = true;
+  try {
+    const dados = await api("/agenda/datas-no-titulo", { method: "POST" });
+    el("agenda-datas-texto").textContent = `${dados.preenchidos} obra(s) ganharam data e já entram na agenda.`;
+    botao.hidden = true;
+    await carregarSemana();
+    carregarListasAgenda();
+  } catch (erro) {
+    mostrarErroAgenda(erro.message);
+  } finally {
+    botao.disabled = false;
+  }
+}
+
+/** Abre a semana em texto, pronta para ler e colar. */
+async function cliqueCopiarAgenda() {
+  let dados;
+  try {
+    dados = await api(`/agenda/texto?${paramsSemana().toString()}`);
+  } catch (erro) {
+    mostrarErroAgenda(`Não foi possível montar o texto: ${erro.message}`);
+    return;
+  }
+  el("ag-texto-corpo").value = dados.texto;
+  el("ag-texto-aviso").textContent = "";
+  el("ag-texto").showModal();
+  el("ag-texto-corpo").select();
+}
+
+/** Copia o texto do diálogo. A área de transferência pode ser negada pelo
+ *  navegador; nesse caso o texto fica selecionado e o aviso diz o atalho. */
+async function cliqueCopiarTexto() {
+  const campo = el("ag-texto-corpo");
+  campo.select();
+  const aviso = el("ag-texto-aviso");
+  try {
+    await navigator.clipboard.writeText(campo.value);
+    aviso.textContent = "Copiado.";
+  } catch {
+    aviso.textContent = "Texto selecionado — use Ctrl+C.";
+  }
+}
+
+function trocarAgrupamento(valor) {
+  agruparPor = valor;
+  for (const botao of document.querySelectorAll("#agenda-agrupar button")) {
+    const ativo = botao.dataset.agrupar === valor;
+    botao.classList.toggle("botao-ativo", ativo);
+    botao.setAttribute("aria-pressed", String(ativo));
+  }
+  carregarSemana();
+}
+
+function abrirAgenda() {
+  carregarListasAgenda();
+  conferirDatasNoTitulo();
+  carregarSemana();
 }
 
 function ligarAgenda() {
-  el("agenda-instalador")?.addEventListener("change", carregarAgenda);
-  el("agenda-de")?.addEventListener("change", carregarAgenda);
-  el("agenda-ate")?.addEventListener("change", carregarAgenda);
+  el("agenda-anterior")?.addEventListener("click", () => {
+    semanaDe = somarDias(semanaDe || isoHoje(), -7);
+    carregarSemana();
+  });
+  el("agenda-proxima")?.addEventListener("click", () => {
+    semanaDe = somarDias(semanaDe || isoHoje(), 7);
+    carregarSemana();
+  });
+  el("agenda-hoje")?.addEventListener("click", () => {
+    semanaDe = null;
+    carregarSemana();
+  });
+  for (const botao of document.querySelectorAll("#agenda-agrupar button")) {
+    botao.addEventListener("click", () => trocarAgrupamento(botao.dataset.agrupar));
+  }
+  el("agenda-instalador")?.addEventListener("change", carregarSemana);
+  el("agenda-empresa")?.addEventListener("change", carregarSemana);
+  el("agenda-copiar")?.addEventListener("click", cliqueCopiarAgenda);
+  el("agenda-datas-botao")?.addEventListener("click", cliquePreencherDatas);
+  el("ag-det-fechar")?.addEventListener("click", () => el("ag-det").close());
+  el("ag-texto-fechar")?.addEventListener("click", () => el("ag-texto").close());
+  el("ag-texto-copiar")?.addEventListener("click", cliqueCopiarTexto);
 }
 
 ligarNavegacao();
