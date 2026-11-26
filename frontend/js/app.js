@@ -607,16 +607,29 @@ function montarCard(ticket) {
   });
   if (modoSelecao) {
     // Arrastar e selecionar no mesmo gesto se atrapalhariam: no modo de
-    // seleção o card não é arrastável e o clique marca em vez de abrir.
+    // seleção o card não arrasta. A bolinha fica ao LADO do card, como a do
+    // Instagram: o card continua com a cara de sempre e o alvo do clique é
+    // visível antes de clicar.
     card.draggable = false;
     card.classList.add("selecionavel");
-    if (selecionados.has(ticket.id)) card.classList.add("selecionado");
-    const marca = document.createElement("span");
+    const marcado = selecionados.has(ticket.id);
+    card.classList.toggle("selecionado", marcado);
+
+    const marca = document.createElement("button");
+    marca.type = "button";
     marca.className = "card-marca";
-    marca.setAttribute("aria-hidden", "true");
-    card.prepend(marca);
-    card.addEventListener("click", () => alternarSelecao(ticket.id, card));
-    return card;
+    marca.setAttribute("aria-pressed", String(marcado));
+    marca.setAttribute("aria-label", `Selecionar: ${ticket.title}`);
+
+    const linha = document.createElement("div");
+    linha.className = "card-linha";
+    linha.append(marca, card);
+
+    // O card inteiro também marca: a bolinha é o alvo visível, não o único.
+    const alternar = () => alternarSelecao(ticket.id, card, marca);
+    marca.addEventListener("click", alternar);
+    card.addEventListener("click", alternar);
+    return linha;
   }
 
   // Clicar (sem arrastar) abre a edição do card.
@@ -793,7 +806,10 @@ function entrarModoSelecao() {
   selecionados.clear();
   confirmandoLote = false;
   el("selecao-barra").hidden = false;
-  el("kanban-selecionar").hidden = true;
+  // O botão fica, pressionado: escondê-lo reposicionaria a barra de filtros
+  // inteira no instante em que o usuário entra no modo.
+  el("kanban-selecionar").setAttribute("aria-pressed", "true");
+  el("kanban-selecionar").classList.add("botao-ativo");
   el("kanban-lote-erro").hidden = true;
   renderQuadro(colunasKanban);
   atualizarBarraSelecao();
@@ -804,18 +820,17 @@ function sairModoSelecao() {
   selecionados.clear();
   confirmandoLote = false;
   el("selecao-barra").hidden = true;
-  el("kanban-selecionar").hidden = false;
+  el("kanban-selecionar").setAttribute("aria-pressed", "false");
+  el("kanban-selecionar").classList.remove("botao-ativo");
   renderQuadro(colunasKanban);
 }
 
-function alternarSelecao(id, card) {
-  if (selecionados.has(id)) {
-    selecionados.delete(id);
-    card.classList.remove("selecionado");
-  } else {
-    selecionados.add(id);
-    card.classList.add("selecionado");
-  }
+function alternarSelecao(id, card, marca) {
+  const marcado = !selecionados.has(id);
+  if (marcado) selecionados.add(id);
+  else selecionados.delete(id);
+  card.classList.toggle("selecionado", marcado);
+  marca?.setAttribute("aria-pressed", String(marcado));
   // Mudou a escolha: o "confirmar" anterior não vale mais.
   confirmandoLote = false;
   atualizarBarraSelecao();
@@ -830,8 +845,8 @@ function atualizarBarraSelecao() {
   const quantos = selecionados.size;
   el("selecao-contagem").textContent =
     quantos === 0
-      ? "Nenhum card selecionado"
-      : `${quantos} card(s) selecionado(s)`;
+      ? "Marque os cards pela bolinha ao lado"
+      : `${quantos} selecionado(s)`;
 
   const excluir = el("selecao-excluir");
   excluir.disabled = quantos === 0;
@@ -866,8 +881,11 @@ function cliqueSelecionarTodos() {
   const todosMarcados = visiveis.length > 0 && selecionados.size >= visiveis.length;
   selecionados.clear();
   if (!todosMarcados) for (const id of visiveis) selecionados.add(id);
-  for (const card of document.querySelectorAll("#quadro .card")) {
-    card.classList.toggle("selecionado", selecionados.has(Number(card.dataset.id)));
+  for (const linha of document.querySelectorAll("#quadro .card-linha")) {
+    const card = linha.querySelector(".card");
+    const marcado = selecionados.has(Number(card.dataset.id));
+    card.classList.toggle("selecionado", marcado);
+    linha.querySelector(".card-marca").setAttribute("aria-pressed", String(marcado));
   }
   confirmandoLote = false;
   atualizarBarraSelecao();
@@ -921,7 +939,10 @@ async function cliqueExcluirFiltro() {
 }
 
 function ligarSelecao() {
-  el("kanban-selecionar")?.addEventListener("click", entrarModoSelecao);
+  el("kanban-selecionar")?.addEventListener("click", () => {
+    if (modoSelecao) sairModoSelecao();
+    else entrarModoSelecao();
+  });
   el("selecao-cancelar")?.addEventListener("click", sairModoSelecao);
   el("selecao-todos")?.addEventListener("click", cliqueSelecionarTodos);
   el("selecao-excluir")?.addEventListener("click", cliqueExcluirSelecionados);
