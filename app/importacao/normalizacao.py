@@ -7,6 +7,7 @@ recusadas, não chutadas, para não gravar lixo silencioso.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from datetime import date, datetime
 
@@ -69,6 +70,35 @@ def prioridade(texto: str) -> Prioridade:
             f"Prioridade não reconhecida: {texto!r}. Use uma de: {aceitos}."
         )
     return valor
+
+
+# Data escrita dentro do título da obra: "Residencial Pontes - 11/12/2026".
+# Muita planilha de rota não tem coluna de data; a data da obra é digitada no
+# nome dela. Sem ler daí, a agenda fica vazia com o quadro cheio.
+_DATA_NO_TEXTO = re.compile(r"(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{2,4})")
+
+
+def data_do_titulo(titulo: str) -> date | None:
+    """Data escrita no título, ou None quando não há uma reconhecível.
+
+    Devolve None em vez de levantar: diferente de uma célula de data, aqui o
+    texto é livre, e não achar data é o caso normal, não erro. Fica com a
+    **última** ocorrência — em "Torre 2 - 11/12/2026" o começo do título pode
+    ter número com barra que não é data.
+
+    Dia e mês nessa ordem, como o usuário escreve. Ano de dois dígitos vira
+    20xx. Combinação impossível (dia 32, mês 13) é descartada, não corrigida.
+    """
+    achado = None
+    for bruto in _DATA_NO_TEXTO.finditer(titulo):
+        dia, mes, ano = (int(parte) for parte in bruto.groups())
+        if ano < 100:
+            ano += 2000
+        try:
+            achado = date(ano, mes, dia)
+        except ValueError:
+            continue  # 32/13/2026 não é data; segue procurando
+    return achado
 
 
 def chave(texto: str) -> str:

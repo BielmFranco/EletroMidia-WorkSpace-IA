@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import OperacaoNaoPermitida, RecursoNaoEncontrado
 from app.database import models
 from app.database.models import OrigemAlteracao, Ticket
+from app.importacao.normalizacao import data_do_titulo
 from app.schemas.ticket import TicketCriar, TicketEditar
 from app.services import kanban_service
 
@@ -410,6 +411,55 @@ def listar_excluidos(sessao: Session, *, limite: int = LIMITE_LIXEIRA) -> list[T
         .limit(limite)
     )
     return list(sessao.scalars(consulta))
+
+
+# --- Datas escritas no título ----------------------------------------------
+# Planilha de rota costuma não ter coluna de data: a data da obra é digitada
+# no nome dela ("Residencial Pontes - 11/12/2026"). Importações feitas antes
+# de o sistema ler isso deixaram centenas de cards sem período, e a agenda sai
+# vazia com o quadro cheio. Estas duas funções existem para resolver esse caso
+# sem reimportar nada.
+
+
+def _sem_data_com_data_no_titulo(sessao: Session) -> list[Ticket]:
+    """Cards sem período cujo título traz uma data legível."""
+    consulta = select(Ticket).where(
+        Ticket.excluido_em.is_(None), Ticket.start_date.is_(None)
+    )
+    return [t for t in sessao.scalars(consulta) if data_do_titulo(t.title) is not None]
+
+
+def contar_datas_no_titulo(sessao: Session) -> int:
+    """Quantos cards ganhariam data se a leitura do título rodasse agora."""
+    return len(_sem_data_com_data_no_titulo(sessao))
+
+
+def preencher_datas_do_titulo(
+    sessao: Session, *, origem: OrigemAlteracao = OrigemAlteracao.MANUAL
+) -> int:
+    """Grava, nos cards sem período, a data que está escrita no título deles.
+
+    Não inventa dado: o valor está à vista no título do card, e cada alteração
+    entra no histórico como qualquer edição. Só toca em card sem período —
+    data que veio de coluna da planilha vale mais que texto livre e fica.
+    """
+    alvos = _sem_data_com_data_no_titulo(sessao)
+    for ticket in alvos:
+        dia = data_do_titulo(ticket.title)
+        ticket.start_date = dia
+        ticket.end_date = dia
+        _registrar(
+            sessao,
+            ticket,
+            ACAO_EDITADO,
+            origem=origem,
+            anterior="sem data",
+            novo=f"período {dia.isoformat()} (lido do título)",
+        )
+    if alvos:
+        sessao.commit()
+        log.info("Datas lidas do título: %s card(s) ganharam período", len(alvos))
+    return len(alvos)
 
 
 def restaurar_ticket(

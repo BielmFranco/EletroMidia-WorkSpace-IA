@@ -239,6 +239,16 @@ def _campos_da_linha(
         if bruto:
             campos[campo] = normalizacao.data(bruto)
 
+    # Sem coluna de data, a data da obra costuma estar escrita no nome dela
+    # ("Residencial Pontes - 11/12/2026"). Ler dali não inventa dado: o valor
+    # está à vista no título do card. Só vale quando a planilha não trouxe
+    # período — coluna mapeada sempre manda mais que texto livre.
+    if "start_date" not in campos:
+        do_titulo = normalizacao.data_do_titulo(str(campos["title"] or ""))
+        if do_titulo is not None:
+            campos["start_date"] = do_titulo
+            campos.setdefault("end_date", do_titulo)
+
     status_ignorado = None
     bruto_status = valor(mapa.status) if mapa.status else None
     if bruto_status:

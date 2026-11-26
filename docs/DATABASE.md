@@ -58,6 +58,11 @@ vazio, para não recriar coluna que o usuário removeu. A partir daí o quadro
 é do usuário: criar, renomear, reordenar e excluir coluna sai pela tela
 (`/api/colunas`). A coluna de maior `position` é a que marca conclusão.
 
+`tickets.start_date` / `end_date` são o período do serviço, e é por eles
+que a agenda monta a semana. Sem coluna de data na planilha, a data é lida
+do próprio título da obra ("Residencial Pontes - 11/12/2026"); coluna
+mapeada sempre vence o texto livre.
+
 **`imports`** — `filename`, `imported_at`, `records_count`, `status`
 (`concluida` \| `erro` \| `parcial`). Preenchida na Fase 3.
 
