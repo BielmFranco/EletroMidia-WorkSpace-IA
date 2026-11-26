@@ -27,9 +27,14 @@ corrija o texto no mesmo commit.
 python -m pytest
 ```
 
-Mexeu na interface ou na janela? Abra `python -m app.main` e confira na tela.
-A suíte não cobre o WebView2 — já houve caso de processo vivo, servidor no ar
-e janela em branco.
+Mexeu na interface? Ela é compilada: dentro de `frontend/`, `npm test` e
+`npm run build` — o servidor entrega `frontend/dist`, não o fonte, então sem
+o build a tela continua a antiga.
+
+Depois abra `python -m app.main` e confira na tela. Nenhuma das duas suítes
+cobre o WebView2 — já houve caso de processo vivo, servidor no ar e janela em
+branco, e já houve build que passou em tudo e abriu em branco por resolver o
+Svelte para a versão de servidor.
 
 Relate o que **não** foi verificado. Não chame de verificado o que não rodou.
 

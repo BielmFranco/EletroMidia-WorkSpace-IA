@@ -23,10 +23,11 @@ backups/
 *.csv
 !tests/fixtures/**
 
-# Empacotamento
-build/
-dist/
+# Empacotamento (so na raiz: frontend/dist e o build da interface, e vai junto)
+/build/
+/dist/
 *.spec
+frontend/node_modules/
 
 # Ferramentas
 .pytest_cache/

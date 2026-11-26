@@ -45,6 +45,7 @@ Três regras que decidem quase toda discussão de escopo:
 | Data lida do título da obra | **novo em 26/11** | verificado na tela |
 | Agenda em texto, pronta para enviar | **novo em 26/11** | verificado na tela |
 | Colunas do quadro editáveis | **novo em 26/11** | verificado na tela |
+| Interface em Svelte 5 + Vite | **novo em 26/11** | 8 telas conferidas na tela |
 | Seleção de cards por bolinha | **novo em 26/11** | verificado na tela |
 | Estado (UF) como campo e filtro | **novo em 25/11** | relatório real importado |
 | Busca que ignora acento e caixa | **novo em 25/11** | verificado na tela |

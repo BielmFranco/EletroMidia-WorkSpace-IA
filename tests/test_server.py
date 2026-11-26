@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from app.api import seguranca
 from app.api.server import MARCADOR_TOKEN
 
@@ -53,9 +55,27 @@ def test_resposta_traz_cabecalhos_de_seguranca(cliente, token) -> None:
     assert resposta.headers["X-Content-Type-Options"] == "nosniff"
 
 
-def test_assets_sao_servidos(cliente) -> None:
-    assert cliente.get("/assets/css/app.css").status_code == 200
-    assert cliente.get("/assets/js/app.js").status_code == 200
+def test_assets_sao_servidos(cliente, token) -> None:
+    """Tudo que a página pede sob /assets precisa existir de verdade.
+
+    Os nomes têm hash do conteúdo, então o teste não pode fixar caminho: ele
+    lê o que o HTML pede e confere cada um. É o que pega o build publicado
+    com arquivo faltando, que na tela aparece como janela em branco.
+    """
+    html = cliente.get("/", params={seguranca.PARAMETRO_URL: token}).text
+    pedidos = re.findall(r'(?:src|href)="(/assets/[^"]+)"', html)
+
+    assert pedidos, "a página não referencia nenhum asset"
+    for caminho in pedidos:
+        assert cliente.get(caminho).status_code == 200, caminho
+
+
+def test_pagina_carrega_a_interface_compilada(cliente, token) -> None:
+    """A interface é um bundle: sem o módulo, a janela abre em branco."""
+    html = cliente.get("/", params={seguranca.PARAMETRO_URL: token}).text
+
+    assert '<div id="app">' in html
+    assert 'type="module"' in html
 
 
 def test_documentacao_interativa_fica_fora_do_ar(cliente) -> None:

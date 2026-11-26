@@ -1,0 +1,82 @@
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/svelte";
+import { fireEvent } from "@testing-library/dom";
+
+import CardKanban from "./CardKanban.svelte";
+
+const TICKET = {
+  id: 7,
+  title: "Residencial Pontes",
+  priority: "alta",
+  assignee: "ELEVADORES ACTA LTDA.",
+  installer: "Alan Souza",
+  start_date: "2026-11-23",
+  end_date: "2026-11-25",
+  category: "Modernização",
+  state: "PE",
+  external_id: "OB-7",
+};
+
+function montar(extra = {}) {
+  const aoAbrir = vi.fn();
+  const aoAlternar = vi.fn();
+  render(CardKanban, { ticket: TICKET, aoAbrir, aoAlternar, ...extra });
+  return { aoAbrir, aoAlternar };
+}
+
+describe("card do quadro", () => {
+  it("mostra o que o card tem e nada do que ele não tem", () => {
+    montar();
+
+    expect(screen.getByText("Residencial Pontes")).toBeInTheDocument();
+    expect(screen.getByText("Alta")).toBeInTheDocument();
+    expect(screen.getByText("23/11/2026 a 25/11/2026")).toBeInTheDocument();
+    expect(screen.getByText("Nº OB-7")).toBeInTheDocument();
+    // Sem prazo no ticket, nenhum rótulo de prazo aparece.
+    expect(screen.queryByText(/^Prazo/)).not.toBeInTheDocument();
+  });
+
+  it("fora do modo de seleção, clicar abre a edição", async () => {
+    const { aoAbrir, aoAlternar } = montar();
+
+    await fireEvent.click(screen.getByText("Residencial Pontes"));
+
+    expect(aoAbrir).toHaveBeenCalledWith(TICKET);
+    expect(aoAlternar).not.toHaveBeenCalled();
+  });
+
+  it("fora do modo de seleção o card arrasta e não tem bolinha", () => {
+    montar();
+
+    expect(document.querySelector(".card").draggable).toBe(true);
+    expect(screen.queryByRole("button", { name: /^Selecionar:/ })).not.toBeInTheDocument();
+  });
+
+  // Arrastar e selecionar no mesmo gesto se atrapalhariam: no modo de seleção
+  // o card não arrasta e o clique marca em vez de abrir.
+  it("no modo de seleção o card não arrasta e o clique marca", async () => {
+    const { aoAbrir, aoAlternar } = montar({ modoSelecao: true });
+
+    expect(document.querySelector(".card").draggable).toBe(false);
+    await fireEvent.click(screen.getByText("Residencial Pontes"));
+
+    expect(aoAlternar).toHaveBeenCalledWith(TICKET);
+    expect(aoAbrir).not.toHaveBeenCalled();
+  });
+
+  it("a bolinha ao lado também marca, e diz de qual card é", async () => {
+    const { aoAlternar } = montar({ modoSelecao: true });
+
+    const marca = screen.getByRole("button", { name: "Selecionar: Residencial Pontes" });
+    await fireEvent.click(marca);
+
+    expect(aoAlternar).toHaveBeenCalledWith(TICKET);
+  });
+
+  it("marcado é anunciado pelo aria-pressed, não só pela cor", () => {
+    montar({ modoSelecao: true, selecionado: true });
+
+    const marca = screen.getByRole("button", { name: /^Selecionar:/ });
+    expect(marca).toHaveAttribute("aria-pressed", "true");
+  });
+});

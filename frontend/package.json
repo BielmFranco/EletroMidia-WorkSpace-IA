@@ -1,0 +1,21 @@
+{
+  "name": "ai-demand-manager-interface",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Interface do AI Demand Manager. Compila para frontend/dist, que e o que o servidor local serve e o que o PyInstaller embute.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.2.1",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/svelte": "^5.2.8",
+    "jsdom": "^26.1.0",
+    "svelte": "^5.42.2",
+    "vite": "^7.1.7",
+    "vitest": "^4.1.12"
+  }
+}
