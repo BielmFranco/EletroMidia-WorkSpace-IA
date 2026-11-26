@@ -667,6 +667,18 @@ def criar_app(
         with fabrica_sessao() as sessao:
             return {"itens": agenda_service.instaladores(sessao)}
 
+    @api.get("/agenda/datas-no-titulo")
+    async def contar_datas_no_titulo() -> dict:
+        """Quantos cards sem período têm uma data escrita no próprio título."""
+        with fabrica_sessao() as sessao:
+            return {"cards": ticket_service.contar_datas_no_titulo(sessao)}
+
+    @api.post("/agenda/datas-no-titulo")
+    async def preencher_datas_no_titulo() -> dict:
+        """Grava nos cards sem período a data que está escrita no título."""
+        with fabrica_sessao() as sessao:
+            return {"preenchidos": ticket_service.preencher_datas_do_titulo(sessao)}
+
     @api.get("/agenda")
     async def agenda(
         instalador: str,
