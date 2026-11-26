@@ -395,32 +395,94 @@
           </div>
         </section>
 
-        <section class="view" id="view-agenda" data-view="agenda" hidden>
-          <div class="cartao cartao-largo">
-            <h2>Agenda do instalador</h2>
-            <p class="nota">
-              Em quais dias do período existe obra registrada para o instalador.
-              O sistema não sabe de férias, folga, feriado ou serviço combinado
-              fora da planilha — por isso um dia sem obra aparece como
-              <strong>sem obra registrada</strong>, e não como livre.
-            </p>
+        <section class="view agenda-view" id="view-agenda" data-view="agenda" hidden>
+          <!-- A semana inteira já montada. O filtro existe para recortar, não
+               para encontrar: a pergunta "quem está onde nesta semana" se
+               responde olhando, sem escolher nada antes. -->
+          <div class="ag-visao" id="agenda-visao"></div>
 
-            <div class="agenda-controles">
-              <select id="agenda-instalador"></select>
-              <label class="kanban-data">
-                <span>De</span>
-                <input type="date" id="agenda-de" />
-              </label>
-              <label class="kanban-data">
-                <span>Até</span>
-                <input type="date" id="agenda-ate" />
-              </label>
+          <div class="ag-barra">
+            <div class="ag-navegacao">
+              <button class="botao botao-discreto" type="button" id="agenda-anterior"
+                      aria-label="Semana anterior">‹</button>
+              <strong class="ag-periodo" id="agenda-periodo">—</strong>
+              <button class="botao botao-discreto" type="button" id="agenda-proxima"
+                      aria-label="Próxima semana">›</button>
+              <button class="botao botao-discreto" type="button" id="agenda-hoje">
+                Esta semana
+              </button>
             </div>
 
-            <p class="imp-erro" id="agenda-erro" hidden></p>
-            <p class="nota" id="agenda-resumo" hidden></p>
-            <ul class="agenda-dias" id="agenda-dias"></ul>
+            <div class="ag-controles">
+              <div class="ag-alternador" id="agenda-agrupar" role="group"
+                   aria-label="Agrupar a agenda por">
+                <button class="botao botao-discreto botao-ativo" type="button"
+                        data-agrupar="instalador" aria-pressed="true">Instalador</button>
+                <button class="botao botao-discreto" type="button"
+                        data-agrupar="empresa" aria-pressed="false">Empresa</button>
+              </div>
+              <select id="agenda-instalador" class="kanban-prioridade" hidden></select>
+              <select id="agenda-empresa" class="kanban-prioridade" hidden></select>
+              <button class="botao" type="button" id="agenda-copiar">Copiar agenda</button>
+            </div>
           </div>
+
+          <!-- Só aparece quando há obra fora da agenda por falta de data. -->
+          <div class="ag-aviso" id="agenda-datas" hidden>
+            <span id="agenda-datas-texto"></span>
+            <button class="botao botao-mini" type="button" id="agenda-datas-botao"></button>
+          </div>
+
+          <p class="imp-erro" id="agenda-erro" hidden></p>
+
+          <div class="ag-grade-caixa">
+            <div class="ag-grade" id="agenda-grade"></div>
+          </div>
+
+          <p class="nota ag-rodape">
+            Dia sem obra aparece como <strong>sem obra registrada</strong>, e não
+            como livre: o sistema não sabe de férias, folga, feriado nem serviço
+            combinado fora da planilha. A agenda é por dia — a planilha não traz
+            horário.
+          </p>
+
+          <!-- O texto da semana, pronto para colar. Abre num diálogo em vez de
+               ir direto para a área de transferência porque a cópia silenciosa
+               pode ser negada pelo navegador, e porque quem envia quer ler
+               antes de mandar. -->
+          <dialog class="dialogo ag-texto" id="ag-texto">
+            <div class="ag-det-topo">
+              <h3>Agenda da semana</h3>
+              <button class="botao botao-discreto ag-det-x" type="button"
+                      id="ag-texto-fechar" aria-label="Fechar">✕</button>
+            </div>
+            <p class="nota">
+              Pronta para colar. O sistema não envia nada sozinho — ele prepara.
+            </p>
+            <textarea class="ag-texto-corpo" id="ag-texto-corpo" readonly
+                      aria-label="Agenda da semana em texto"></textarea>
+            <div class="ag-det-acoes">
+              <span class="nota" id="ag-texto-aviso"></span>
+              <button class="botao botao-primario" type="button" id="ag-texto-copiar">
+                Copiar
+              </button>
+            </div>
+          </dialog>
+
+          <dialog class="dialogo ag-det" id="ag-det">
+            <div class="ag-det-topo">
+              <h3 id="ag-det-titulo"></h3>
+              <button class="botao botao-discreto ag-det-x" type="button"
+                      id="ag-det-fechar" aria-label="Fechar">✕</button>
+            </div>
+            <div class="ag-det-selos" id="ag-det-selos"></div>
+            <div class="ag-det-corpo" id="ag-det-corpo"></div>
+            <div class="ag-det-acoes">
+              <button class="botao botao-primario" type="button" id="ag-det-abrir">
+                Ver no quadro
+              </button>
+            </div>
+          </dialog>
         </section>
 
         <section class="view" id="view-lixeira" data-view="lixeira" hidden>

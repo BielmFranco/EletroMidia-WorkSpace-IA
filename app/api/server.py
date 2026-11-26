@@ -667,6 +667,61 @@ def criar_app(
         with fabrica_sessao() as sessao:
             return {"itens": agenda_service.instaladores(sessao)}
 
+    @api.get("/agenda/empresas")
+    async def agenda_empresas() -> dict:
+        """Empresas responsáveis que aparecem em alguma obra."""
+        with fabrica_sessao() as sessao:
+            return {"itens": agenda_service.empresas(sessao)}
+
+    def _semana(
+        de: str | None,
+        dias: int,
+        agrupar: str,
+        instalador: str | None,
+        empresa: str | None,
+    ) -> dict:
+        with fabrica_sessao() as sessao:
+            try:
+                return agenda_service.semana(
+                    sessao,
+                    de=_data_filtro(de, "de"),
+                    dias=dias,
+                    agrupar=agrupar,
+                    instalador=instalador,
+                    empresa=empresa,
+                )
+            except DadosInvalidos as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
+                ) from erro
+
+    @api.get("/agenda/semana")
+    async def agenda_semana(
+        de: str | None = None,
+        dias: int = 7,
+        agrupar: str = "instalador",
+        instalador: str | None = None,
+        empresa: str | None = None,
+    ) -> dict:
+        """A semana inteira de uma vez: uma linha por instalador ou empresa."""
+        return _semana(de, dias, agrupar, instalador, empresa)
+
+    @api.get("/agenda/texto")
+    async def agenda_texto(
+        de: str | None = None,
+        dias: int = 7,
+        agrupar: str = "instalador",
+        instalador: str | None = None,
+        empresa: str | None = None,
+    ) -> dict:
+        """A mesma semana em texto corrido, pronta para colar e enviar.
+
+        O sistema não envia nada sozinho: não tem e-mail nem WhatsApp, e
+        fingir que tem seria pior que não ter. O que ele faz é o preparo.
+        """
+        dados = _semana(de, dias, agrupar, instalador, empresa)
+        return {"texto": agenda_service.texto_da_semana(dados)}
+
     @api.get("/agenda/datas-no-titulo")
     async def contar_datas_no_titulo() -> dict:
         """Quantos cards sem período têm uma data escrita no próprio título."""

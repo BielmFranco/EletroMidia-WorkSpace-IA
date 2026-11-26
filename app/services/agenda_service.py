@@ -1,25 +1,30 @@
-"""Agenda de um instalador: em que dias ele está em obra.
+"""Agenda das obras: quem está em campo, em que dia, por qual empresa.
 
 O que este módulo responde: **em quais dias do período existe obra registrada**
-para aquele instalador. O que ele não responde, e nenhuma tela deve sugerir:
-se o instalador está livre. O sistema não conhece férias, atestado, folga,
-feriado, deslocamento entre obras nem serviço combinado fora da planilha. Um
-dia sem obra cadastrada pode ser um dia cheio na vida real — por isso o vazio
-se chama "sem obra registrada", e nunca "livre".
+para cada instalador e cada empresa. O que ele não responde, e nenhuma tela
+deve sugerir: se a pessoa está livre. O sistema não conhece férias, atestado,
+folga, feriado, deslocamento entre obras nem serviço combinado fora da
+planilha. Um dia sem obra cadastrada pode ser um dia cheio na vida real — por
+isso o vazio se chama "sem obra registrada", e nunca "livre".
 
 Uma obra ocupa **todos** os dias entre `start_date` e `end_date`. Agrupar pela
 data de início mostraria o instalador parado em dias nos quais ele está dentro
 da obra, e esse erro passa despercebido porque a resposta parece plausível.
+
+A agenda não tem hora. A planilha traz dia, não horário, e desenhar uma grade
+de horários daria a impressão de um dado que não existe.
 """
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import DadosInvalidos
+from app.importacao.normalizacao import sem_acento
 from app.database.models import Ticket
 
 # Teto do período consultado. Um ano inteiro renderia centenas de dias na tela
@@ -29,9 +34,64 @@ MAX_DIAS = 180
 # Período padrão quando a tela não manda nada.
 JANELA_PADRAO = 30
 
+# Dia em que a agenda da semana seguinte é enviada. Serve só para a tela
+# marcar o dia; o sistema não envia nada sozinho.
+DIA_DE_ENVIO = 3  # quinta-feira (segunda = 0)
+
+ROTULO_SEM_INSTALADOR = "Sem instalador"
+ROTULO_SEM_EMPRESA = "Sem empresa"
+
 
 def _vivos():
     return Ticket.excluido_em.is_(None)
+
+
+# --- Tipo de serviço --------------------------------------------------------
+# Palavras que a operação trata como o mesmo serviço. "Modernização" e "LIFT"
+# são a mesma coisa na rua, e a agenda que sai daqui tem de dizer isso com uma
+# palavra só — senão cada relatório sai com um nome diferente para o mesmo
+# trabalho. A tabela é de pares: acrescentar um serviço novo é acrescentar uma
+# linha, não mexer no código.
+
+EQUIVALENCIAS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("modernizacao", "moderniza", "lift"), "MODERNIZAÇÃO/LIFT"),
+)
+
+
+def _casa(texto: str, palavra: str) -> bool:
+    """Palavra inteira dentro do texto, sem acento e sem caixa.
+
+    Inteira de propósito: "lift" solto não pode casar com "liftado" nem com um
+    nome próprio que por acaso contenha as letras.
+    """
+    return re.search(rf"\b{re.escape(palavra)}\b", texto) is not None
+
+
+def tipo_servico(ticket: Ticket) -> str | None:
+    """Como a agenda nomeia o serviço da obra.
+
+    Procura em categoria e título. Casando com um par de equivalência, devolve
+    o rótulo único do par; fora disso devolve a categoria como ela veio, e None
+    quando a obra não tem categoria — inventar um tipo seria pior que não ter.
+    """
+    texto = sem_acento(f"{ticket.category or ''} {ticket.title or ''}")
+    for palavras, rotulo in EQUIVALENCIAS:
+        if any(_casa(texto, palavra) for palavra in palavras):
+            return rotulo
+    return ticket.category or None
+
+
+# --- Listas que alimentam a tela -------------------------------------------
+
+
+def _distintos(sessao: Session, coluna) -> list[dict]:
+    consulta = (
+        select(coluna, func.count())
+        .where(_vivos(), coluna.is_not(None), coluna != "")
+        .group_by(coluna)
+        .order_by(func.count().desc(), coluna)
+    )
+    return [{"nome": nome, "obras": total} for nome, total in sessao.execute(consulta)]
 
 
 def instaladores(sessao: Session) -> list[dict]:
@@ -40,13 +100,12 @@ def instaladores(sessao: Session) -> list[dict]:
     Sai do banco, não de lista fixa: instalador que nunca foi importado não
     aparece na tela.
     """
-    consulta = (
-        select(Ticket.installer, func.count())
-        .where(_vivos(), Ticket.installer.is_not(None), Ticket.installer != "")
-        .group_by(Ticket.installer)
-        .order_by(func.count().desc(), Ticket.installer)
-    )
-    return [{"nome": nome, "obras": total} for nome, total in sessao.execute(consulta)]
+    return _distintos(sessao, Ticket.installer)
+
+
+def empresas(sessao: Session) -> list[dict]:
+    """Empresas responsáveis que aparecem em alguma obra."""
+    return _distintos(sessao, Ticket.assignee)
 
 
 def _periodo(de: date | None, ate: date | None) -> tuple[date, date]:
@@ -66,8 +125,14 @@ def _obra_json(ticket: Ticket) -> dict:
     return {
         "id": ticket.id,
         "title": ticket.title,
+        "tipo": tipo_servico(ticket),
         "tower": ticket.tower,
         "assignee": ticket.assignee,
+        "installer": ticket.installer,
+        "state": ticket.state,
+        "category": ticket.category,
+        "priority": ticket.priority.value,
+        "coluna": ticket.status.name if ticket.status else None,
         "external_id": ticket.external_id,
         "start_date": ticket.start_date.isoformat() if ticket.start_date else None,
         "end_date": ticket.end_date.isoformat() if ticket.end_date else None,
@@ -81,7 +146,7 @@ def agenda(
     de: date | None = None,
     ate: date | None = None,
 ) -> dict:
-    """Dia a dia do instalador no período, com as obras de cada dia."""
+    """Dia a dia de um instalador no período, com as obras de cada dia."""
     instalador = instalador.strip()
     if not instalador:
         raise DadosInvalidos("Escolha um instalador.")
@@ -134,3 +199,204 @@ def agenda(
         "dias_com_obra": sum(1 for d in dias if d["obras"]),
         "sem_data": int(sem_data or 0),
     }
+
+
+# --- A semana inteira, de uma vez -------------------------------------------
+# A tela antiga obrigava a escolher um instalador, uma data inicial e uma final
+# para enxergar uma linha de cada vez. Quem monta a agenda precisa do contrário:
+# a semana toda na frente, todo mundo junto, e o filtro só quando quiser
+# recortar. O que segue monta essa grade de uma consulta só.
+
+AGRUPAMENTOS = {"instalador": Ticket.installer, "empresa": Ticket.assignee}
+
+
+def inicio_da_semana(dia: date) -> date:
+    """Segunda-feira da semana que contém o dia."""
+    return dia - timedelta(days=dia.weekday())
+
+
+def semana(
+    sessao: Session,
+    *,
+    de: date | None = None,
+    dias: int = 7,
+    agrupar: str = "instalador",
+    instalador: str | None = None,
+    empresa: str | None = None,
+) -> dict:
+    """A grade da semana: uma linha por instalador (ou empresa), dia a dia.
+
+    `de` é encostado na segunda-feira da semana pedida, porque a agenda da
+    operação é semanal e uma grade começando numa quarta confunde a leitura.
+    """
+    if agrupar not in AGRUPAMENTOS:
+        raise DadosInvalidos("Agrupe por instalador ou por empresa.")
+    if dias < 1 or dias > MAX_DIAS:
+        raise DadosInvalidos(f"A grade vai de 1 a {MAX_DIAS} dias.")
+
+    comeco = inicio_da_semana(de or date.today())
+    fim = comeco + timedelta(days=dias - 1)
+
+    filtros = [
+        _vivos(),
+        Ticket.start_date.is_not(None),
+        Ticket.end_date.is_not(None),
+        Ticket.start_date <= fim,
+        Ticket.end_date >= comeco,
+    ]
+    if instalador:
+        filtros.append(Ticket.installer == instalador)
+    if empresa:
+        filtros.append(Ticket.assignee == empresa)
+
+    obras = list(sessao.scalars(select(Ticket).where(*filtros)))
+
+    grade = [comeco + timedelta(days=i) for i in range(dias)]
+    campo = "installer" if agrupar == "instalador" else "assignee"
+    vazio = ROTULO_SEM_INSTALADOR if agrupar == "instalador" else ROTULO_SEM_EMPRESA
+
+    por_linha: dict[str, list[Ticket]] = {}
+    for obra in obras:
+        por_linha.setdefault(getattr(obra, campo) or vazio, []).append(obra)
+
+    linhas = []
+    for nome, lista in por_linha.items():
+        celulas = []
+        for dia in grade:
+            do_dia = [o for o in lista if o.start_date <= dia <= o.end_date]
+            celulas.append(
+                {
+                    "data": dia.isoformat(),
+                    # Duas obras no mesmo dia para a mesma pessoa não é erro do
+                    # sistema, mas é o que quem monta a agenda precisa ver
+                    # primeiro — por isso sai marcado, não só contado.
+                    "conflito": len(do_dia) > 1,
+                    "obras": [_obra_json(o) for o in do_dia],
+                }
+            )
+        linhas.append(
+            {
+                "nome": nome,
+                "sem_responsavel": nome == vazio,
+                "obras": len(lista),
+                "dias_com_obra": sum(1 for c in celulas if c["obras"]),
+                "celulas": celulas,
+            }
+        )
+
+    # Linha sem responsável primeiro: é a que pede ação. Depois, quem tem mais
+    # obra na semana; o nome desempata para a ordem não dançar entre cargas.
+    linhas.sort(key=lambda linha: (not linha["sem_responsavel"], -linha["obras"], linha["nome"]))
+
+    dias_json = []
+    for indice, dia in enumerate(grade):
+        do_dia = [o for o in obras if o.start_date <= dia <= o.end_date]
+        dias_json.append(
+            {
+                "data": dia.isoformat(),
+                "fim_de_semana": dia.weekday() >= 5,
+                "hoje": dia == date.today(),
+                "dia_de_envio": dia.weekday() == DIA_DE_ENVIO,
+                "obras": len(do_dia),
+                "pessoas": len({getattr(o, campo) or vazio for o in do_dia}),
+                "indice": indice,
+            }
+        )
+
+    return {
+        "de": comeco.isoformat(),
+        "ate": fim.isoformat(),
+        "agrupar": agrupar,
+        "dias": dias_json,
+        "linhas": linhas,
+        "resumo": _resumo(sessao, obras, linhas, dias_json, agrupar),
+    }
+
+
+def _resumo(
+    sessao: Session,
+    obras: list[Ticket],
+    linhas: list[dict],
+    dias: list[dict],
+    agrupar: str,
+) -> dict:
+    """Os números que a tela mostra antes de qualquer clique.
+
+    Cada um existe para responder uma pergunta que hoje só se responde abrindo
+    a planilha: quanta obra tem na semana, quem está em campo, qual é o dia
+    apertado, o que está sem dono e onde tem choque de data.
+    """
+    cheio = max(dias, key=lambda d: d["obras"]) if dias else None
+    sem_responsavel = next((linha for linha in linhas if linha["sem_responsavel"]), None)
+    conflitos = sum(
+        1 for linha in linhas for celula in linha["celulas"] if celula["conflito"]
+    )
+
+    # Obras que não entram em dia nenhum porque ninguém marcou data. Sem este
+    # número a agenda parece mais vazia do que a operação realmente está.
+    sem_data = sessao.scalar(
+        select(func.count())
+        .select_from(Ticket)
+        .where(_vivos(), or_(Ticket.start_date.is_(None), Ticket.end_date.is_(None)))
+    )
+
+    return {
+        "obras": len(obras),
+        "pessoas": sum(1 for linha in linhas if not linha["sem_responsavel"]),
+        "rotulo_pessoas": "instaladores" if agrupar == "instalador" else "empresas",
+        "dia_cheio": cheio["data"] if cheio and cheio["obras"] else None,
+        "dia_cheio_obras": cheio["obras"] if cheio else 0,
+        "sem_responsavel": sem_responsavel["obras"] if sem_responsavel else 0,
+        "conflitos": conflitos,
+        "sem_data": int(sem_data or 0),
+    }
+
+
+# --- A agenda em texto, pronta para enviar ----------------------------------
+# A regra da operação é mandar a agenda toda quinta. O sistema não envia nada
+# sozinho — não tem e-mail nem WhatsApp, e fingir que tem seria pior que não
+# ter. O que ele faz é o trabalho chato: montar o texto já agrupado, com o
+# serviço escrito do mesmo jeito em todas as linhas.
+
+_DIAS_PT = ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
+
+
+def _dia_br(iso: str) -> str:
+    ano, mes, dia = (int(p) for p in iso.split("-"))
+    return f"{_DIAS_PT[date(ano, mes, dia).weekday()]} {dia:02d}/{mes:02d}"
+
+
+def texto_da_semana(dados: dict) -> str:
+    """A grade da semana como texto corrido, para colar onde for preciso."""
+    de, ate = dados["de"], dados["ate"]
+    linhas_texto = [
+        f"AGENDA {_dia_br(de).split()[1]} a {_dia_br(ate).split()[1]}",
+        "",
+    ]
+
+    por_dia: dict[str, list[str]] = {dia["data"]: [] for dia in dados["dias"]}
+    for linha in dados["linhas"]:
+        for celula in linha["celulas"]:
+            for obra in celula["obras"]:
+                partes = [obra["title"]]
+                if obra["tipo"]:
+                    partes.append(obra["tipo"])
+                if obra["tower"]:
+                    partes.append(f"Torre {obra['tower']}")
+                if obra["state"]:
+                    partes.append(obra["state"])
+                por_dia[celula["data"]].append(f"  - {linha['nome']}: " + " | ".join(partes))
+
+    for dia in dados["dias"]:
+        itens = por_dia[dia["data"]]
+        if not itens and dia["fim_de_semana"]:
+            continue  # fim de semana vazio não precisa virar linha no recado
+        linhas_texto.append(_dia_br(dia["data"]))
+        linhas_texto.extend(itens or ["  - sem obra registrada"])
+        linhas_texto.append("")
+
+    if dados["resumo"]["sem_data"]:
+        linhas_texto.append(
+            f"({dados['resumo']['sem_data']} obra(s) sem data não entram nesta agenda.)"
+        )
+    return "\n".join(linhas_texto).strip() + "\n"

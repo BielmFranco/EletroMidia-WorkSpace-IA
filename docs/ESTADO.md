@@ -41,7 +41,11 @@ Três regras que decidem quase toda discussão de escopo:
 | Lixeira: card excluído volta ou some de vez | **novo em 25/11** | verificado na tela |
 | Instalador, torre e período do serviço | **novo em 25/11** | relatório real importado |
 | Filtros do quadro (6 eixos, combinam) | **novo em 25/11** | verificado na tela |
-| Agenda do instalador | **novo em 25/11** | verificado na tela |
+| Agenda da semana (instalador e empresa) | **novo em 26/11** | verificado na tela |
+| Data lida do título da obra | **novo em 26/11** | verificado na tela |
+| Agenda em texto, pronta para enviar | **novo em 26/11** | verificado na tela |
+| Colunas do quadro editáveis | **novo em 26/11** | verificado na tela |
+| Seleção de cards por bolinha | **novo em 26/11** | verificado na tela |
 | Estado (UF) como campo e filtro | **novo em 25/11** | relatório real importado |
 | Busca que ignora acento e caixa | **novo em 25/11** | verificado na tela |
 | Reimportação que atualiza o card | **novo em 25/11** | relatório real reimportado |

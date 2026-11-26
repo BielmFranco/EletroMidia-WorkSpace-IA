@@ -179,3 +179,21 @@ def test_rota_conta_e_depois_preenche(cliente, token, sessao) -> None:
 
     depois = cliente.get("/api/agenda/datas-no-titulo", headers=_auth(token)).json()
     assert depois == {"cards": 0}
+
+
+def test_obra_preenchida_entra_na_agenda_da_semana(cliente, token, sessao) -> None:
+    """O fim da linha: o que motivou tudo isso é a obra aparecer na agenda."""
+    _sem_data(sessao, "Residencial Pontes - 09/12/2026")
+    cliente.post("/api/agenda/datas-no-titulo", headers=_auth(token))
+
+    corpo = cliente.get(
+        "/api/agenda/semana?de=2026-12-09", headers=_auth(token)
+    ).json()
+
+    obras = [
+        obra["title"]
+        for linha in corpo["linhas"]
+        for celula in linha["celulas"]
+        for obra in celula["obras"]
+    ]
+    assert obras == ["Residencial Pontes - 09/12/2026"]
