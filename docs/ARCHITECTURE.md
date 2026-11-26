@@ -26,7 +26,8 @@ navegador apontado para `http://127.0.0.1:<porta efêmera>/?k=<token>`.
 | `app/api/` | rotas HTTP, token de sessão, entrega do frontend |
 | `app/servidor.py` | uvicorn em thread, porta efêmera |
 | `app/main.py` | composição: configura, sobe a API, abre a janela |
-| `frontend/` | interface, sem nenhuma dependência externa |
+| `frontend/src/` | interface em Svelte 5; uma tela por componente |
+| `frontend/dist/` | build da interface — é o que o servidor serve |
 | `tests/` | pytest; nenhum teste toca a pasta de dados real |
 
 Regra que sustenta o resto: **os serviços de negócio não conhecem a
@@ -40,6 +41,22 @@ A ponte JavaScript↔Python do PyWebView é mais curta de escrever, mas a API HT
 permite testar o backend inteiro com `pytest` sem abrir janela, desenvolver a
 interface no navegador e ver cada falha em log em vez de perdê-la na
 serialização da ponte.
+
+### Svelte compilado em vez de JavaScript solto
+
+A interface era um `app.js` de 2.600 linhas e um `app.css` de 2.200, com todas
+as telas no mesmo HTML: qualquer `id` repetido entre duas delas virava bug
+silencioso, e o estado morava em variáveis soltas no topo do arquivo.
+
+Svelte compila para JS e CSS comuns, então o resultado continua sendo arquivo
+estático servido de `127.0.0.1` — a CSP segue `self` e o app segue abrindo sem
+internet. O que a CSP proíbe é **CDN**, não framework; o que tornava os dois
+incompatíveis era não haver build. O runtime do Svelte some quase inteiro na
+compilação, o que importa numa janela WebView2 que precisa abrir rápido.
+
+O CSS de cada tela vive dentro do componente dela, isolado pelo compilador.
+Só os tokens e os componentes compartilhados ficam globais, em
+`src/estilo/base.css`.
 
 ### Porta efêmera e token de sessão
 

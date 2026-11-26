@@ -76,11 +76,20 @@ CSP = (
 
 
 def raiz_frontend() -> Path:
-    """Pasta do frontend, tanto rodando do código quanto empacotado."""
+    """Pasta do frontend servido, tanto rodando do código quanto empacotado.
+
+    É o **build** da interface (`frontend/dist`), não o código-fonte dela: o
+    Svelte compila para HTML, JS e CSS comuns, e o servidor só entrega arquivo
+    pronto. Nada aqui busca nada na rede — a CSP continua `self` e o app
+    continua abrindo sem internet.
+
+    Empacotado, o PyInstaller copia esse mesmo build para `frontend/`, então
+    os dois caminhos levam ao mesmo conteúdo.
+    """
     base_empacotada = getattr(sys, "_MEIPASS", None)
     if base_empacotada:
         return Path(base_empacotada) / "frontend"
-    return Path(__file__).resolve().parents[2] / "frontend"
+    return Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
 def criar_app(
@@ -97,7 +106,11 @@ def criar_app(
     frontend = raiz_frontend()
     index = frontend / "index.html"
     if not index.is_file():
-        raise ConfiguracaoInvalida(f"Frontend não encontrado em {frontend}.")
+        raise ConfiguracaoInvalida(
+            f"Frontend não encontrado em {frontend}. "
+            "A interface é compilada: rode `npm install && npm run build` "
+            "dentro de `frontend/`."
+        )
 
     exigir_token = seguranca.criar_dependencia(token)
 
