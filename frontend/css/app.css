@@ -1540,3 +1540,65 @@ body {
 .imp-resumo li.upd .num {
   color: var(--brand-ink);
 }
+
+/* ---------- Modo de seleção ---------- */
+
+.selecao-barra {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--brand);
+  border-radius: var(--raio-pequeno);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.selecao-barra strong {
+  font-size: 13px;
+  font-weight: 600;
+  margin-right: auto;
+}
+
+/* O card deixa de ser arrastável e vira alvo de clique. */
+.card.selecionavel {
+  cursor: pointer;
+  padding-left: 34px;
+  position: relative;
+}
+
+.card-marca {
+  position: absolute;
+  left: 10px;
+  top: 14px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--border-forte);
+  border-radius: 50%;
+  background: var(--surface-2);
+}
+
+.card.selecionado {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.card.selecionado .card-marca {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+
+/* O "tique" dentro da bolinha marcada. */
+.card.selecionado .card-marca::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 4px;
+  height: 9px;
+  border: solid var(--surface);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}

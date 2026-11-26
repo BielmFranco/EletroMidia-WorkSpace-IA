@@ -605,6 +605,20 @@ function montarCard(ticket) {
       houveDrag = false;
     }, 50);
   });
+  if (modoSelecao) {
+    // Arrastar e selecionar no mesmo gesto se atrapalhariam: no modo de
+    // seleção o card não é arrastável e o clique marca em vez de abrir.
+    card.draggable = false;
+    card.classList.add("selecionavel");
+    if (selecionados.has(ticket.id)) card.classList.add("selecionado");
+    const marca = document.createElement("span");
+    marca.className = "card-marca";
+    marca.setAttribute("aria-hidden", "true");
+    card.prepend(marca);
+    card.addEventListener("click", () => alternarSelecao(ticket.id, card));
+    return card;
+  }
+
   // Clicar (sem arrastar) abre a edição do card.
   card.addEventListener("click", () => {
     if (houveDrag) return;
@@ -762,70 +776,156 @@ function encherSelect(id, rotulo, valores) {
   if (valores.includes(anterior)) select.value = anterior;
 }
 
-// ---------- Excluir em lote ----------
-// Age sobre o filtro, não sobre cards marcados a mão: com milhares de cards,
-// "selecionar todos" marcaria só os 200 que a tela mostra, e o resto escaparia
-// sem ninguém perceber.
+// ---------- Modo de seleção ----------
+// Marcar card por card, como a seleção de mensagens do WhatsApp: entra no
+// modo, clica nos que quer, e a barra diz quantos estão marcados. O botão que
+// manda o filtro inteiro continua existindo, mas agora como uma opção DENTRO
+// do modo — ele é a saída para quando o conjunto é grande demais para marcar
+// a mão, não o caminho normal.
 
+let modoSelecao = false;
+const selecionados = new Set();
 let totalDoFiltro = 0;
 let confirmandoLote = false;
 
-function resetLote() {
+function entrarModoSelecao() {
+  modoSelecao = true;
+  selecionados.clear();
   confirmandoLote = false;
-  const botao = el("kanban-excluir-lote");
-  if (!botao) return;
-  botao.classList.remove("confirmando");
-  botao.textContent = totalDoFiltro
-    ? `Enviar ${totalDoFiltro} para a lixeira`
-    : "Enviar para a lixeira";
+  el("selecao-barra").hidden = false;
+  el("kanban-selecionar").hidden = true;
+  el("kanban-lote-erro").hidden = true;
+  renderQuadro(colunasKanban);
+  atualizarBarraSelecao();
 }
 
-function atualizarBotaoLote(total, filtroAtivo) {
-  totalDoFiltro = total;
-  const botao = el("kanban-excluir-lote");
-  if (!botao) return;
-  // Sem card nenhum o botão não faz nada: fica fora da tela.
-  botao.hidden = total === 0;
-  botao.title = filtroAtivo
-    ? "Manda para a lixeira os cards que batem no filtro"
-    : "Sem filtro, manda o quadro inteiro para a lixeira";
-  resetLote();
+function sairModoSelecao() {
+  modoSelecao = false;
+  selecionados.clear();
+  confirmandoLote = false;
+  el("selecao-barra").hidden = true;
+  el("kanban-selecionar").hidden = false;
+  renderQuadro(colunasKanban);
 }
 
-async function cliqueExcluirLote() {
-  const botao = el("kanban-excluir-lote");
-  const erro = el("kanban-lote-erro");
-  erro.hidden = true;
-
-  if (!confirmandoLote) {
-    confirmandoLote = true;
-    botao.classList.add("confirmando");
-    botao.textContent = algumFiltroAtivo()
-      ? `Confirmar: ${totalDoFiltro} card(s) para a lixeira`
-      : `Confirmar: TODOS os ${totalDoFiltro} card(s) para a lixeira`;
-    return;
+function alternarSelecao(id, card) {
+  if (selecionados.has(id)) {
+    selecionados.delete(id);
+    card.classList.remove("selecionado");
+  } else {
+    selecionados.add(id);
+    card.classList.add("selecionado");
   }
+  // Mudou a escolha: o "confirmar" anterior não vale mais.
+  confirmandoLote = false;
+  atualizarBarraSelecao();
+}
 
-  const esperado = totalDoFiltro;
-  botao.disabled = true;
+/** Quantos cards o quadro está mostrando agora (o filtro pode achar mais). */
+function idsVisiveis() {
+  return colunasKanban.flatMap((coluna) => coluna.tickets.map((t) => t.id));
+}
+
+function atualizarBarraSelecao() {
+  const quantos = selecionados.size;
+  el("selecao-contagem").textContent =
+    quantos === 0
+      ? "Nenhum card selecionado"
+      : `${quantos} card(s) selecionado(s)`;
+
+  const excluir = el("selecao-excluir");
+  excluir.disabled = quantos === 0;
+  excluir.classList.toggle("confirmando", confirmandoLote);
+  excluir.textContent = confirmandoLote
+    ? `Confirmar: ${quantos} para a lixeira`
+    : quantos
+      ? `Enviar ${quantos} para a lixeira`
+      : "Enviar para a lixeira";
+
+  const visiveis = idsVisiveis().length;
+  el("selecao-todos").textContent =
+    quantos >= visiveis && visiveis > 0
+      ? "Desmarcar todos"
+      : `Selecionar os ${visiveis} da tela`;
+
+  // O quadro mostra no máximo 200 por coluna. Quando o filtro acha mais do que
+  // está na tela, marcar "todos" não seria todos — por isso a saída aparece
+  // só aqui, dizendo o número de verdade.
+  const atalho = el("selecao-filtro");
+  const escondidos = totalDoFiltro - visiveis;
+  if (escondidos > 0) {
+    atalho.textContent = `Mandar os ${totalDoFiltro} do filtro, inclusive os ${escondidos} fora da tela`;
+    atalho.hidden = false;
+  } else {
+    atalho.hidden = true;
+  }
+}
+
+function cliqueSelecionarTodos() {
+  const visiveis = idsVisiveis();
+  const todosMarcados = visiveis.length > 0 && selecionados.size >= visiveis.length;
+  selecionados.clear();
+  if (!todosMarcados) for (const id of visiveis) selecionados.add(id);
+  for (const card of document.querySelectorAll("#quadro .card")) {
+    card.classList.toggle("selecionado", selecionados.has(Number(card.dataset.id)));
+  }
+  confirmandoLote = false;
+  atualizarBarraSelecao();
+}
+
+async function enviarParaLixeira(corpo, quantos) {
+  const erro = el("kanban-lote-erro");
   try {
     const dados = await api(`/tickets/excluir-em-lote${paramsFiltro()}`, {
       method: "POST",
-      body: JSON.stringify({ esperado }),
+      body: JSON.stringify(corpo),
     });
+    sairModoSelecao();
     await carregarKanban();
     carregarOpcoesFiltro();
     carregarDashboard();
-    const aviso = el("kanban-lote-erro");
-    aviso.textContent = `${dados.excluidos} card(s) na lixeira. Dá para restaurar lá.`;
-    aviso.hidden = false;
+    erro.textContent = `${dados.excluidos} card(s) na lixeira. Dá para restaurar lá.`;
+    erro.hidden = false;
   } catch (falha) {
     erro.textContent = falha.message;
     erro.hidden = false;
-  } finally {
-    botao.disabled = false;
-    resetLote();
+    confirmandoLote = false;
+    atualizarBarraSelecao();
   }
+}
+
+/** Primeiro clique arma, segundo manda — como o excluir de um card só. */
+async function cliqueExcluirSelecionados() {
+  if (selecionados.size === 0) return;
+  if (!confirmandoLote) {
+    confirmandoLote = true;
+    atualizarBarraSelecao();
+    return;
+  }
+  el("selecao-excluir").disabled = true;
+  await enviarParaLixeira({ ids: [...selecionados] }, selecionados.size);
+}
+
+/** A saída para conjuntos grandes: tudo que bate no filtro, visível ou não. */
+async function cliqueExcluirFiltro() {
+  const atalho = el("selecao-filtro");
+  if (!atalho.dataset.armado) {
+    atalho.dataset.armado = "1";
+    atalho.classList.add("confirmando");
+    atalho.textContent = `Confirmar: ${totalDoFiltro} card(s) para a lixeira`;
+    return;
+  }
+  delete atalho.dataset.armado;
+  atalho.classList.remove("confirmando");
+  await enviarParaLixeira({ esperado: totalDoFiltro }, totalDoFiltro);
+}
+
+function ligarSelecao() {
+  el("kanban-selecionar")?.addEventListener("click", entrarModoSelecao);
+  el("selecao-cancelar")?.addEventListener("click", sairModoSelecao);
+  el("selecao-todos")?.addEventListener("click", cliqueSelecionarTodos);
+  el("selecao-excluir")?.addEventListener("click", cliqueExcluirSelecionados);
+  el("selecao-filtro")?.addEventListener("click", cliqueExcluirFiltro);
 }
 
 /** Importações feitas, para o filtro "veio deste arquivo". */
@@ -893,7 +993,8 @@ async function carregarKanban() {
     const total = dados.colunas.reduce((soma, c) => soma + c.total, 0);
     achados.textContent = `${total} card(s) no filtro`;
     achados.hidden = !ativo;
-    atualizarBotaoLote(total, ativo);
+    totalDoFiltro = total;
+    if (modoSelecao) atualizarBarraSelecao();
   } catch (erro) {
     if (meu !== pedidoKanban) return;
     el("kanban-erro").textContent = `Falha ao carregar o quadro: ${erro.message}`;
@@ -1884,6 +1985,7 @@ ligarNavegacao();
 ligarImportacao();
 ligarNovoCard();
 ligarFiltros();
+ligarSelecao();
 ligarAssistente();
 ligarBackups();
 ligarLixeira();

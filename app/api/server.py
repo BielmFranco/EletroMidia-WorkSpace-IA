@@ -527,6 +527,15 @@ def criar_app(
         desde então, a rota recusa em vez de excluir um conjunto diferente do
         que foi confirmado.
         """
+        # Escolha explícita: some exatamente o que foi marcado. Não há o que
+        # conferir — o usuário viu card por card.
+        if pedido.ids is not None:
+            with fabrica_sessao() as sessao:
+                excluidos = ticket_service.excluir_em_lote(
+                    sessao, [Ticket.id.in_(pedido.ids)]
+                )
+            return {"excluidos": excluidos}
+
         extras = _filtros_busca(
             busca,
             prioridade,

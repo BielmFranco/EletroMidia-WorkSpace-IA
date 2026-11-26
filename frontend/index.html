@@ -173,10 +173,28 @@
               <button class="botao" type="button" id="kanban-limpar" hidden>
                 Limpar filtros
               </button>
-              <button class="botao botao-perigo" type="button" id="kanban-excluir-lote" hidden></button>
+              <button class="botao" type="button" id="kanban-selecionar">
+                Selecionar
+              </button>
               <span class="kanban-achados" id="kanban-achados" hidden></span>
-              <p class="imp-erro" id="kanban-lote-erro" hidden></p>
             </div>
+
+            <!-- Aparece só no modo de seleção, como a barra que o WhatsApp
+                 mostra quando você marca mensagens. -->
+            <div class="selecao-barra" id="selecao-barra" hidden>
+              <strong id="selecao-contagem">Nenhum card selecionado</strong>
+              <button class="botao" type="button" id="selecao-todos">
+                Selecionar todos
+              </button>
+              <button class="botao" type="button" id="selecao-filtro" hidden></button>
+              <button class="botao botao-perigo" type="button" id="selecao-excluir" disabled>
+                Enviar para a lixeira
+              </button>
+              <button class="botao" type="button" id="selecao-cancelar">
+                Cancelar
+              </button>
+            </div>
+            <p class="imp-erro" id="kanban-lote-erro" hidden></p>
             <button class="botao botao-primario" id="btn-novo-card" type="button">
               + Novo card
             </button>
