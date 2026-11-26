@@ -161,6 +161,7 @@
               <select id="kanban-categoria" class="kanban-prioridade" hidden></select>
               <select id="kanban-torre" class="kanban-prioridade" hidden></select>
               <select id="kanban-estado" class="kanban-prioridade" hidden></select>
+              <select id="kanban-importacao" class="kanban-prioridade" hidden></select>
               <label class="kanban-data">
                 <span>De</span>
                 <input type="date" id="kanban-de" />
@@ -172,7 +173,9 @@
               <button class="botao" type="button" id="kanban-limpar" hidden>
                 Limpar filtros
               </button>
+              <button class="botao botao-perigo" type="button" id="kanban-excluir-lote" hidden></button>
               <span class="kanban-achados" id="kanban-achados" hidden></span>
+              <p class="imp-erro" id="kanban-lote-erro" hidden></p>
             </div>
             <button class="botao botao-primario" id="btn-novo-card" type="button">
               + Novo card

@@ -712,6 +712,7 @@ const FILTROS_KANBAN = [
   ["kanban-categoria", "categoria"],
   ["kanban-torre", "torre"],
   ["kanban-estado", "estado"],
+  ["kanban-importacao", "importacao"],
   ["kanban-de", "de"],
   ["kanban-ate", "ate"],
 ];
@@ -761,6 +762,105 @@ function encherSelect(id, rotulo, valores) {
   if (valores.includes(anterior)) select.value = anterior;
 }
 
+// ---------- Excluir em lote ----------
+// Age sobre o filtro, não sobre cards marcados a mão: com milhares de cards,
+// "selecionar todos" marcaria só os 200 que a tela mostra, e o resto escaparia
+// sem ninguém perceber.
+
+let totalDoFiltro = 0;
+let confirmandoLote = false;
+
+function resetLote() {
+  confirmandoLote = false;
+  const botao = el("kanban-excluir-lote");
+  if (!botao) return;
+  botao.classList.remove("confirmando");
+  botao.textContent = totalDoFiltro
+    ? `Enviar ${totalDoFiltro} para a lixeira`
+    : "Enviar para a lixeira";
+}
+
+function atualizarBotaoLote(total, filtroAtivo) {
+  totalDoFiltro = total;
+  const botao = el("kanban-excluir-lote");
+  if (!botao) return;
+  // Sem card nenhum o botão não faz nada: fica fora da tela.
+  botao.hidden = total === 0;
+  botao.title = filtroAtivo
+    ? "Manda para a lixeira os cards que batem no filtro"
+    : "Sem filtro, manda o quadro inteiro para a lixeira";
+  resetLote();
+}
+
+async function cliqueExcluirLote() {
+  const botao = el("kanban-excluir-lote");
+  const erro = el("kanban-lote-erro");
+  erro.hidden = true;
+
+  if (!confirmandoLote) {
+    confirmandoLote = true;
+    botao.classList.add("confirmando");
+    botao.textContent = algumFiltroAtivo()
+      ? `Confirmar: ${totalDoFiltro} card(s) para a lixeira`
+      : `Confirmar: TODOS os ${totalDoFiltro} card(s) para a lixeira`;
+    return;
+  }
+
+  const esperado = totalDoFiltro;
+  botao.disabled = true;
+  try {
+    const dados = await api(`/tickets/excluir-em-lote${paramsFiltro()}`, {
+      method: "POST",
+      body: JSON.stringify({ esperado }),
+    });
+    await carregarKanban();
+    carregarOpcoesFiltro();
+    carregarDashboard();
+    const aviso = el("kanban-lote-erro");
+    aviso.textContent = `${dados.excluidos} card(s) na lixeira. Dá para restaurar lá.`;
+    aviso.hidden = false;
+  } catch (falha) {
+    erro.textContent = falha.message;
+    erro.hidden = false;
+  } finally {
+    botao.disabled = false;
+    resetLote();
+  }
+}
+
+/** Importações feitas, para o filtro "veio deste arquivo". */
+async function carregarImportacoes() {
+  let dados;
+  try {
+    dados = await api("/importacoes");
+  } catch {
+    return;
+  }
+  const rotulos = dados.itens
+    .filter((i) => i.no_quadro > 0)
+    .map((i) => ({
+      valor: String(i.id),
+      texto: `${i.arquivo} — ${dataLegivel(i.quando).split(",")[0]} (${i.no_quadro})`,
+    }));
+  const select = el("kanban-importacao");
+  if (!select) return;
+  const anterior = select.value;
+  select.textContent = "";
+  const vazio = document.createElement("option");
+  vazio.value = "";
+  vazio.textContent = "Todas as importações";
+  select.append(vazio);
+  for (const item of rotulos) {
+    const opcao = document.createElement("option");
+    opcao.value = item.valor;
+    opcao.textContent = item.texto;
+    select.append(opcao);
+  }
+  // Uma importação só não é escolha: o select não ajuda em nada.
+  select.hidden = rotulos.length < 2;
+  if (rotulos.some((r) => r.valor === anterior)) select.value = anterior;
+}
+
 async function carregarOpcoesFiltro() {
   let dados;
   try {
@@ -773,6 +873,7 @@ async function carregarOpcoesFiltro() {
   encherSelect("kanban-categoria", "Todas as categorias", dados.categorias);
   encherSelect("kanban-torre", "Todas as torres", dados.torres);
   encherSelect("kanban-estado", "Todos os estados", dados.estados);
+  carregarImportacoes();
 }
 
 let pedidoKanban = 0;
@@ -792,6 +893,7 @@ async function carregarKanban() {
     const total = dados.colunas.reduce((soma, c) => soma + c.total, 0);
     achados.textContent = `${total} card(s) no filtro`;
     achados.hidden = !ativo;
+    atualizarBotaoLote(total, ativo);
   } catch (erro) {
     if (meu !== pedidoKanban) return;
     el("kanban-erro").textContent = `Falha ao carregar o quadro: ${erro.message}`;
@@ -811,6 +913,7 @@ function ligarFiltros() {
     el(id)?.addEventListener("change", carregarKanban);
   }
   el("kanban-limpar")?.addEventListener("click", limparFiltros);
+  el("kanban-excluir-lote")?.addEventListener("click", cliqueExcluirLote);
 }
 
 // ---------- Novo card (criação manual) ----------
