@@ -111,16 +111,31 @@ class TicketCriar(BaseModel):
 
 
 class PedidoExclusaoLote(BaseModel):
-    """Confirmação de uma exclusão em lote.
+    """O que mandar para a lixeira de uma vez. Dois modos, um por vez.
 
-    `esperado` é quantos cards a tela mostrou no momento da confirmação. A
-    rota recusa se o número não bater: ninguém deve excluir um conjunto
-    diferente do que viu.
+    `ids` é a escolha explícita: o usuário marcou estes cards na tela e são
+    exatamente estes que somem.
+
+    `esperado` é o modo "tudo que bate no filtro", para quando o conjunto é
+    grande demais para marcar a mão. O número é quantos a tela mostrou no
+    momento da confirmação, e a rota recusa se não bater — ninguém deve
+    excluir um conjunto diferente do que leu.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    esperado: int = Field(ge=0)
+    ids: list[int] | None = None
+    esperado: int | None = None
+
+    @model_validator(mode="after")
+    def _um_modo_so(self) -> "PedidoExclusaoLote":
+        if (self.ids is None) == (self.esperado is None):
+            raise ValueError("Informe os cards escolhidos ou o total do filtro.")
+        if self.ids is not None and not self.ids:
+            raise ValueError("Nenhum card foi escolhido.")
+        if self.esperado is not None and self.esperado < 0:
+            raise ValueError("O total do filtro não pode ser negativo.")
+        return self
 
 
 class TicketMover(BaseModel):

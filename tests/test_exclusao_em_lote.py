@@ -29,10 +29,18 @@ def _criar(sessao, titulo, **campos):
 
 
 def _excluir(cliente, token, esperado, consulta=""):
+    """Modo filtro: manda tudo que bate, confirmando o total."""
     return cliente.post(
         f"/api/tickets/excluir-em-lote{consulta}",
         json={"esperado": esperado},
         headers=_auth(token),
+    )
+
+
+def _excluir_ids(cliente, token, ids):
+    """Modo seleção: manda exatamente os cards marcados na tela."""
+    return cliente.post(
+        "/api/tickets/excluir-em-lote", json={"ids": ids}, headers=_auth(token)
     )
 
 
@@ -177,3 +185,74 @@ def test_rota_lista_importacoes_com_quantos_ainda_estao_no_quadro(
     assert itens[0]["criados"] == 2
     # Um foi para a lixeira: só um ainda some se o lote rodar.
     assert itens[0]["no_quadro"] == 1
+
+
+# --- Seleção card a card ----------------------------------------------------
+
+
+def test_exclui_exatamente_os_cards_marcados(cliente, token, sessao) -> None:
+    alvo1 = _criar(sessao, "Marcado 1")
+    _criar(sessao, "Fica")
+    alvo2 = _criar(sessao, "Marcado 2")
+
+    resposta = _excluir_ids(cliente, token, [alvo1.id, alvo2.id])
+
+    assert resposta.status_code == 200
+    assert resposta.json() == {"excluidos": 2}
+    assert [t.title for t in ticket_service.listar_tickets(sessao)] == ["Fica"]
+
+
+def test_selecao_ignora_o_filtro_da_query(cliente, token, sessao) -> None:
+    """Marquei estes cards; o filtro na tela não pode mudar o que some."""
+    alvo = _criar(sessao, "Do Jose", installer="Jose")
+    _criar(sessao, "Do Alan", installer="Alan")
+
+    resposta = cliente.post(
+        "/api/tickets/excluir-em-lote?instalador=Alan",
+        json={"ids": [alvo.id]},
+        headers=_auth(token),
+    )
+
+    assert resposta.status_code == 200
+    assert [t.title for t in ticket_service.listar_tickets(sessao)] == ["Do Alan"]
+
+
+def test_id_que_nao_existe_nao_derruba_a_operacao(cliente, token, sessao) -> None:
+    alvo = _criar(sessao, "Existe")
+
+    resposta = _excluir_ids(cliente, token, [alvo.id, 9999])
+
+    assert resposta.status_code == 200
+    assert resposta.json() == {"excluidos": 1}
+
+
+def test_card_ja_na_lixeira_nao_conta_de_novo(cliente, token, sessao) -> None:
+    alvo = _criar(sessao, "Já fora")
+    ticket_service.excluir_ticket(sessao, alvo.id)
+
+    resposta = _excluir_ids(cliente, token, [alvo.id])
+
+    assert resposta.json() == {"excluidos": 0}
+
+
+def test_corpo_precisa_escolher_um_modo(cliente, token) -> None:
+    """Ou os ids marcados, ou o total do filtro. Nunca os dois, nunca nenhum."""
+    for corpo in ({}, {"ids": [1], "esperado": 1}, {"ids": []}):
+        resposta = cliente.post(
+            "/api/tickets/excluir-em-lote", json=corpo, headers=_auth(token)
+        )
+        assert resposta.status_code == 422, corpo
+
+
+def test_selecionados_voltam_pela_lixeira(cliente, token, sessao) -> None:
+    """Pelo mesmo caminho da tela: excluir em lote e restaurar pela lixeira."""
+    alvo = _criar(sessao, "Volta")
+    _excluir_ids(cliente, token, [alvo.id])
+    assert cliente.get("/api/lixeira", headers=_auth(token)).json()["total"] == 1
+
+    resposta = cliente.post(
+        f"/api/tickets/{alvo.id}/restaurar", headers=_auth(token)
+    )
+
+    assert resposta.status_code == 200
+    assert cliente.get("/api/lixeira", headers=_auth(token)).json()["total"] == 0
