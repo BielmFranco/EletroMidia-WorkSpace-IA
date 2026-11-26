@@ -670,7 +670,245 @@ async function soltarEm(corpo) {
   carregarKanban();
 }
 
-function montarColuna(coluna) {
+// --- Colunas do quadro ------------------------------------------------------
+// O quadro deixou de ser fixo: dá para renomear, reordenar, criar e excluir
+// coluna, como no Jira. Tudo mora no cabeçalho de cada coluna, atrás do "⋯",
+// para o quadro continuar sendo quadro quando ninguém está editando.
+
+/** Fecha qualquer editor de coluna aberto. Só um por vez fica aberto. */
+function fecharEditoresColuna() {
+  for (const painel of document.querySelectorAll(".coluna-editor")) {
+    painel.hidden = true;
+  }
+  for (const menu of document.querySelectorAll(".coluna-menu")) {
+    menu.setAttribute("aria-expanded", "false");
+  }
+}
+
+/** Recarrega o que depende das colunas depois de mexer no quadro. */
+async function aposMudarColunas() {
+  await carregarKanban();
+  carregarSaude(); // a tela de configurações conta as colunas do quadro
+}
+
+function avisoColuna(painel, texto, ruim = true) {
+  const aviso = painel.querySelector(".coluna-aviso");
+  aviso.textContent = texto;
+  aviso.classList.toggle("ruim", ruim);
+  aviso.hidden = !texto;
+}
+
+/** Painel de edição de uma coluna: renomear, mover e excluir. */
+function montarEditorColuna(coluna, indice, total) {
+  const painel = document.createElement("div");
+  painel.className = "coluna-editor";
+  painel.hidden = true;
+
+  const linhaNome = document.createElement("div");
+  linhaNome.className = "coluna-editor-linha";
+  const campo = document.createElement("input");
+  campo.type = "text";
+  campo.className = "coluna-input";
+  campo.value = coluna.name;
+  campo.maxLength = 80;
+  campo.setAttribute("aria-label", "Nome da coluna");
+  const salvar = document.createElement("button");
+  salvar.type = "button";
+  salvar.className = "botao botao-mini";
+  salvar.textContent = "Salvar";
+  linhaNome.append(campo, salvar);
+
+  const linhaAcoes = document.createElement("div");
+  linhaAcoes.className = "coluna-editor-linha";
+  const esquerda = document.createElement("button");
+  esquerda.type = "button";
+  esquerda.className = "botao botao-mini";
+  esquerda.textContent = "\u2190";
+  esquerda.title = "Mover a coluna para a esquerda";
+  esquerda.disabled = indice === 0;
+  const direita = document.createElement("button");
+  direita.type = "button";
+  direita.className = "botao botao-mini";
+  direita.textContent = "\u2192";
+  direita.title = "Mover a coluna para a direita";
+  direita.disabled = indice === total - 1;
+  const excluir = document.createElement("button");
+  excluir.type = "button";
+  excluir.className = "botao botao-mini botao-perigo";
+  excluir.textContent = "Excluir";
+  linhaAcoes.append(esquerda, direita, excluir);
+
+  // Só aparece quando a coluna tem card: é onde o usuário diz para onde eles
+  // vão. Excluir coluna nunca apaga card.
+  const linhaDestino = document.createElement("div");
+  linhaDestino.className = "coluna-editor-linha";
+  linhaDestino.hidden = true;
+  const destino = document.createElement("select");
+  destino.className = "coluna-input";
+  destino.setAttribute("aria-label", "Coluna de destino dos cards");
+  const confirmar = document.createElement("button");
+  confirmar.type = "button";
+  confirmar.className = "botao botao-mini botao-perigo confirmando";
+  confirmar.textContent = "Mover e excluir";
+  linhaDestino.append(destino, confirmar);
+
+  const aviso = document.createElement("p");
+  aviso.className = "coluna-aviso";
+  aviso.hidden = true;
+
+  painel.append(linhaNome, linhaAcoes, linhaDestino, aviso);
+
+  async function renomear() {
+    const nome = campo.value.trim();
+    if (!nome || nome === coluna.name) {
+      fecharEditoresColuna();
+      return;
+    }
+    try {
+      await api(`/colunas/${coluna.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ nome }),
+      });
+      await aposMudarColunas();
+    } catch (erro) {
+      avisoColuna(painel, erro.message);
+    }
+  }
+
+  salvar.addEventListener("click", renomear);
+  campo.addEventListener("keydown", (evento) => {
+    if (evento.key === "Enter") {
+      evento.preventDefault();
+      renomear();
+    }
+    if (evento.key === "Escape") fecharEditoresColuna();
+  });
+
+  async function mover(posicao) {
+    try {
+      await api(`/colunas/${coluna.id}/mover`, {
+        method: "POST",
+        body: JSON.stringify({ posicao }),
+      });
+      await aposMudarColunas();
+    } catch (erro) {
+      avisoColuna(painel, erro.message);
+    }
+  }
+  esquerda.addEventListener("click", () => mover(indice - 1));
+  direita.addEventListener("click", () => mover(indice + 1));
+
+  async function apagar(destinoId) {
+    const consulta = destinoId ? `?destino=${destinoId}` : "";
+    try {
+      const dados = await api(`/colunas/${coluna.id}${consulta}`, {
+        method: "DELETE",
+      });
+      await aposMudarColunas();
+      if (dados.movidos) {
+        const nota = el("kanban-lote-erro");
+        nota.textContent = `${dados.movidos} card(s) mudaram de coluna.`;
+        nota.hidden = false;
+      }
+    } catch (erro) {
+      // O backend recusa coluna com card e diz quantos são: é aqui que o
+      // seletor de destino aparece, com o número que veio dele.
+      avisoColuna(painel, erro.message);
+      if (erro.message.includes("card(s)")) {
+        preencherDestinos(destino, coluna.id);
+        linhaDestino.hidden = false;
+      }
+    }
+  }
+
+  let armado = false;
+  excluir.addEventListener("click", () => {
+    if (!armado) {
+      armado = true;
+      excluir.classList.add("confirmando");
+      excluir.textContent = "Confirmar";
+      avisoColuna(painel, "A coluna sai; os cards não são apagados.", false);
+      return;
+    }
+    armado = false;
+    excluir.classList.remove("confirmando");
+    excluir.textContent = "Excluir";
+    apagar(null);
+  });
+  confirmar.addEventListener("click", () => apagar(destino.value));
+
+  return painel;
+}
+
+/** Opções de destino: todas as colunas do quadro, menos a que vai sair. */
+function preencherDestinos(select, excetoId) {
+  select.textContent = "";
+  for (const coluna of colunasKanban) {
+    if (coluna.id === excetoId) continue;
+    const opcao = document.createElement("option");
+    opcao.value = coluna.id;
+    opcao.textContent = coluna.name;
+    select.append(opcao);
+  }
+}
+
+/** Bloco "+ Nova coluna" no fim do quadro, onde o Trello põe o dele. */
+function montarNovaColuna(quantas) {
+  const bloco = document.createElement("section");
+  bloco.className = "coluna coluna-nova";
+
+  const abrir = document.createElement("button");
+  abrir.type = "button";
+  abrir.className = "coluna-nova-abrir";
+  abrir.textContent = "+ Nova coluna";
+
+  const form = document.createElement("form");
+  form.className = "coluna-nova-form";
+  form.hidden = true;
+  const campo = document.createElement("input");
+  campo.type = "text";
+  campo.className = "coluna-input";
+  campo.maxLength = 80;
+  campo.required = true;
+  campo.placeholder = "Nome da coluna";
+  campo.setAttribute("aria-label", "Nome da nova coluna");
+  const criar = document.createElement("button");
+  criar.type = "submit";
+  criar.className = "botao botao-mini botao-primario";
+  criar.textContent = "Criar";
+  const nota = document.createElement("p");
+  nota.className = "coluna-aviso";
+  // Dito antes do clique, não depois: a coluna do fim é a que marca conclusão.
+  nota.textContent =
+    quantas > 0
+      ? "Entra no fim do quadro e passa a ser a coluna que conclui."
+      : "Primeira coluna do quadro.";
+  form.append(campo, criar, nota);
+
+  abrir.addEventListener("click", () => {
+    abrir.hidden = true;
+    form.hidden = false;
+    campo.focus();
+  });
+
+  form.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    const nome = campo.value.trim();
+    if (!nome) return;
+    try {
+      await api("/colunas", { method: "POST", body: JSON.stringify({ nome }) });
+      await aposMudarColunas();
+    } catch (erro) {
+      nota.textContent = erro.message;
+      nota.classList.add("ruim");
+    }
+  });
+
+  bloco.append(abrir, form);
+  return bloco;
+}
+
+function montarColuna(coluna, indice, total) {
   const bloco = document.createElement("section");
   bloco.className = "coluna";
 
@@ -683,6 +921,36 @@ function montarColuna(coluna) {
   contagem.className = "coluna-contagem";
   contagem.textContent = coluna.total; // contagem real, não só os renderizados
   cabecalho.append(nome, contagem);
+
+  // A última coluna é a que marca conclusão (o backend lê isso pela posição).
+  // Sem o selo, reordenar o quadro mudaria o cálculo de lead time em silêncio.
+  if (indice === total - 1) {
+    const selo = document.createElement("span");
+    selo.className = "coluna-selo";
+    selo.textContent = "conclui";
+    selo.title = "Card que chega nesta coluna é marcado como concluído";
+    cabecalho.append(selo);
+  }
+
+  let painel = null;
+  if (!modoSelecao) {
+    const menu = document.createElement("button");
+    menu.type = "button";
+    menu.className = "coluna-menu";
+    menu.setAttribute("aria-label", `Editar a coluna ${coluna.name}`);
+    menu.setAttribute("aria-expanded", "false");
+    menu.textContent = "⋯"; // reticências na horizontal
+    cabecalho.append(menu);
+
+    painel = montarEditorColuna(coluna, indice, total);
+    menu.addEventListener("click", () => {
+      const abrir = painel.hidden;
+      fecharEditoresColuna();
+      painel.hidden = !abrir;
+      menu.setAttribute("aria-expanded", String(abrir));
+      if (abrir) painel.querySelector(".coluna-input")?.focus();
+    });
+  }
 
   const corpo = document.createElement("div");
   corpo.className = "coluna-corpo";
@@ -718,14 +986,21 @@ function montarColuna(coluna) {
     soltarEm(corpo);
   });
 
-  bloco.append(cabecalho, corpo);
+  bloco.append(cabecalho);
+  if (painel) bloco.append(painel);
+  bloco.append(corpo);
   return bloco;
 }
 
 function renderQuadro(colunas) {
   const quadro = el("quadro");
   quadro.textContent = "";
-  for (const coluna of colunas) quadro.append(montarColuna(coluna));
+  colunas.forEach((coluna, indice) =>
+    quadro.append(montarColuna(coluna, indice, colunas.length)),
+  );
+  // No modo de seleção o quadro é só alvo de clique: mexer na estrutura dele
+  // no meio de uma seleção perderia o que já está marcado.
+  if (!modoSelecao) quadro.append(montarNovaColuna(colunas.length));
 }
 
 // Campo da tela -> parâmetro da rota. O filtro inteiro roda no servidor: a

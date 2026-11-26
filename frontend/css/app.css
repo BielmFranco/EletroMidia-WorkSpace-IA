@@ -527,6 +527,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 7px;
   padding: 13px 14px;
   border-bottom: 1px solid var(--border);
 }
@@ -1671,4 +1672,136 @@ body {
   border-color: var(--brand);
   border-left-color: var(--brand);
   background: var(--surface-2);
+}
+
+/* ---------- Editar as colunas do quadro ---------- */
+
+.coluna-nome {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Diz qual coluna marca conclusão. Sem isto, reordenar o quadro mudaria o
+   cálculo de lead time sem ninguém ver. */
+.coluna-selo {
+  font-size: 9px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+
+.coluna-menu {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: var(--raio-pequeno);
+  cursor: pointer;
+}
+
+.coluna-menu:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.coluna-menu:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 1px;
+}
+
+.coluna-editor {
+  display: grid;
+  gap: 7px;
+  padding: 11px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.coluna-editor-linha {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.coluna-input {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-forte);
+  border-radius: var(--raio-pequeno);
+  padding: 6px 9px;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.coluna-input:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 1px;
+}
+
+.botao-mini {
+  flex: none;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.coluna-aviso {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.coluna-aviso.ruim {
+  color: var(--red);
+}
+
+/* Bloco "+ Nova coluna", no fim do quadro. Tracejado porque ainda não é uma
+   coluna: é o convite para criar uma. */
+.coluna-nova {
+  flex: 0 0 212px;
+  background: transparent;
+  border-style: dashed;
+}
+
+.coluna-nova-abrir {
+  appearance: none;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: 550;
+  font-size: 13px;
+  padding: 15px 12px;
+  text-align: left;
+  border-radius: var(--raio);
+  cursor: pointer;
+}
+
+.coluna-nova-abrir:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.coluna-nova-form {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+.coluna-nova-form .coluna-input {
+  width: 100%;
 }

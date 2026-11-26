@@ -54,7 +54,9 @@ renomear coluna ele lê como drop+create (perderia dados). `env.py` usa
 
 **`kanban_columns`** — `name` (único), `position`. Semeada com Backlog, A fazer,
 Em andamento, Em revisão, Concluído na primeira abertura. Só semeia quadro
-vazio, para não recriar coluna que o usuário removeu.
+vazio, para não recriar coluna que o usuário removeu. A partir daí o quadro
+é do usuário: criar, renomear, reordenar e excluir coluna sai pela tela
+(`/api/colunas`). A coluna de maior `position` é a que marca conclusão.
 
 **`imports`** — `filename`, `imported_at`, `records_count`, `status`
 (`concluida` \| `erro` \| `parcial`). Preenchida na Fase 3.
