@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import DadosInvalidos
 from app.importacao.normalizacao import sem_acento
 from app.database.models import Ticket
+from app.services import instalador_service
 
 # Teto do período consultado. Um ano inteiro renderia centenas de dias na tela
 # sem que ninguém planeje tão longe; o limite evita payload e DOM enormes.
@@ -95,12 +96,18 @@ def _distintos(sessao: Session, coluna) -> list[dict]:
 
 
 def instaladores(sessao: Session) -> list[dict]:
-    """Instaladores que aparecem em alguma obra, com quantas obras cada um tem.
+    """Instaladores cadastrados e os que aparecem em obra, com quantas obras cada um tem.
 
-    Sai do banco, não de lista fixa: instalador que nunca foi importado não
-    aparece na tela.
+    O cadastro entra mesmo sem obra nenhuma: a operação escolhe o instalador
+    antes de existir obra marcada para ele, e o select vazio não deixaria.
     """
-    return _distintos(sessao, Ticket.installer)
+    contagem = {item["nome"]: item["obras"] for item in _distintos(sessao, Ticket.installer)}
+    lista = [
+        {"nome": nome, "obras": contagem.pop(nome, 0)}
+        for nome in instalador_service.nomes(sessao)
+    ]
+    lista += [{"nome": nome, "obras": total} for nome, total in contagem.items()]
+    return lista
 
 
 def empresas(sessao: Session) -> list[dict]:
@@ -259,6 +266,19 @@ def semana(
     for obra in obras:
         por_linha.setdefault(getattr(obra, campo) or vazio, []).append(obra)
 
+    # Instalador cadastrado ganha a linha dele mesmo sem obra na semana. É ela
+    # que mostra "sem obra registrada" de cada pessoa — quem monta a agenda
+    # precisa ver quem ainda tem dia vazio, não só quem está ocupado.
+    cadastrados: list[str] = []
+    if agrupar == "instalador":
+        cadastrados = [
+            nome
+            for nome in instalador_service.nomes(sessao)
+            if not instalador or nome == instalador
+        ]
+        for nome in cadastrados:
+            por_linha.setdefault(nome, [])
+
     linhas = []
     for nome, lista in por_linha.items():
         celulas = []
@@ -280,6 +300,19 @@ def semana(
                 "sem_responsavel": nome == vazio,
                 "obras": len(lista),
                 "dias_com_obra": sum(1 for c in celulas if c["obras"]),
+                # Dia útil sem obra registrada. "Disponível" aqui quer dizer
+                # isso e só isso: o sistema não sabe de folga, férias nem
+                # serviço combinado fora da planilha. Só para quem é pessoa
+                # cadastrada — a linha "sem instalador" não tem disponibilidade.
+                "dias_disponiveis": (
+                    sum(
+                        1
+                        for dia, c in zip(grade, celulas)
+                        if dia.weekday() < 5 and not c["obras"]
+                    )
+                    if nome in cadastrados
+                    else None
+                ),
                 "celulas": celulas,
             }
         )
@@ -299,6 +332,16 @@ def semana(
                 "dia_de_envio": dia.weekday() == DIA_DE_ENVIO,
                 "obras": len(do_dia),
                 "pessoas": len({getattr(o, campo) or vazio for o in do_dia}),
+                # Cadastrados sem obra registrada neste dia: a linha de
+                # "disponíveis" da grade. Vazia ao agrupar por empresa.
+                "disponiveis": [
+                    nome
+                    for nome in cadastrados
+                    if not any(
+                        o.start_date <= dia <= o.end_date
+                        for o in por_linha.get(nome, [])
+                    )
+                ],
                 "indice": indice,
             }
         )
@@ -342,7 +385,11 @@ def _resumo(
 
     return {
         "obras": len(obras),
-        "pessoas": sum(1 for linha in linhas if not linha["sem_responsavel"]),
+        # Só conta quem tem obra: a linha vazia de um cadastrado não é gente
+        # em campo.
+        "pessoas": sum(
+            1 for linha in linhas if not linha["sem_responsavel"] and linha["obras"]
+        ),
         "rotulo_pessoas": "instaladores" if agrupar == "instalador" else "empresas",
         "dia_cheio": cheio["data"] if cheio and cheio["obras"] else None,
         "dia_cheio_obras": cheio["obras"] if cheio else 0,

@@ -15,7 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.database.models import ColunaKanban, Prioridade, Ticket
-from app.services import dashboard_service
+from app.services import agenda_service, dashboard_service, painel_service
 
 LIMITE_BUSCA = 50
 
@@ -30,15 +30,71 @@ def listar_colunas(sessao: Session) -> list[dict]:
     return dashboard_service.resumo(sessao)["por_coluna"]
 
 
+def panorama_operacao(sessao: Session) -> dict:
+    """O mesmo panorama do alto da tela do Consultor: alertas e indicadores.
+
+    É a mesma função que a tela usa (painel_service.visao): o consultor e a
+    tela não podem dar números diferentes para a mesma pergunta.
+    """
+    return painel_service.visao(sessao)
+
+
+def agenda_da_semana(sessao: Session, *, agrupar: str = "instalador") -> dict:
+    """A semana atual por instalador (ou empresa): carga e dias disponíveis.
+
+    Enxuta de propósito — só o que responde "quem está ocupado, quem está
+    livre e em que dia". As obras de cada dia vão pelo título, sem os campos
+    todos: cada campo a mais é dado a mais saindo da máquina.
+    """
+    if agrupar not in ("instalador", "empresa"):
+        agrupar = "instalador"
+    dados = agenda_service.semana(sessao, agrupar=agrupar)
+    return {
+        "de": dados["de"],
+        "ate": dados["ate"],
+        "agrupado_por": agrupar,
+        "linhas": [
+            {
+                "nome": linha["nome"],
+                "obras_na_semana": linha["obras"],
+                "dias_com_obra": linha["dias_com_obra"],
+                "dias_disponiveis": linha.get("dias_disponiveis"),
+                "obras": sorted(
+                    {o["title"] for c in linha["celulas"] for o in c["obras"]}
+                ),
+            }
+            for linha in dados["linhas"]
+        ],
+        "dias": [
+            {
+                "data": dia["data"],
+                "obras": dia["obras"],
+                "disponiveis": dia["disponiveis"],
+                "dia_de_envio": dia["dia_de_envio"],
+            }
+            for dia in dados["dias"]
+        ],
+    }
+
+
 def buscar_demandas(
     sessao: Session,
     *,
     busca: str | None = None,
     prioridade: str | None = None,
+    instalador: str | None = None,
+    sem_data: bool = False,
     limite: int = 10,
 ) -> list[dict]:
-    """Busca demandas por texto e/ou prioridade. Devolve no máximo `limite`."""
+    """Busca demandas por texto, prioridade, instalador ou falta de data.
+
+    Devolve no máximo `limite`.
+    """
     filtros = [Ticket.excluido_em.is_(None)]
+    if instalador and instalador.strip():
+        filtros.append(Ticket.installer.ilike(instalador.strip()))
+    if sem_data:
+        filtros.append(Ticket.start_date.is_(None))
     if busca and busca.strip():
         termo = f"%{busca.strip()}%"
         filtros.append(
@@ -74,6 +130,9 @@ def buscar_demandas(
             "coluna": nomes.get(t.status_id),
             "prazo": t.due_date.isoformat() if t.due_date else None,
             "numero": t.external_id,
+            "instalador": t.installer,
+            "instalacao_inicio": t.start_date.isoformat() if t.start_date else None,
+            "instalacao_fim": t.end_date.isoformat() if t.end_date else None,
         }
         for t in tickets
     ]
@@ -84,6 +143,8 @@ FERRAMENTAS: dict[str, Callable[..., object]] = {
     "resumo_demandas": resumo_demandas,
     "listar_colunas": listar_colunas,
     "buscar_demandas": buscar_demandas,
+    "panorama_operacao": panorama_operacao,
+    "agenda_da_semana": agenda_da_semana,
 }
 
 # Descrição das ferramentas para o modelo (function-calling).
@@ -102,10 +163,40 @@ DECLARACOES: list[dict] = [
         "parameters": {"type": "object", "properties": {}},
     },
     {
+        "name": "panorama_operacao",
+        "description": (
+            "Panorama da operação hoje: alertas (prazo vencido, crítica sem "
+            "instalador, obras sem data de instalação), demandas em aberto, "
+            "críticas, instalações na semana e cobertura da agenda. Use para "
+            "perguntas gerais sobre a situação e sobre os alertas."
+        ),
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "agenda_da_semana",
+        "description": (
+            "Agenda da semana atual: por instalador (ou empresa), quantas obras "
+            "cada um tem, em quantos dias, quantos dias úteis disponíveis e quem "
+            "está disponível em cada dia. 'Disponível' quer dizer sem obra "
+            "registrada — o sistema não sabe de folga ou férias."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "agrupar": {
+                    "type": "string",
+                    "enum": ["instalador", "empresa"],
+                    "description": "Agrupar por instalador (padrão) ou por empresa.",
+                },
+            },
+        },
+    },
+    {
         "name": "buscar_demandas",
         "description": (
-            "Busca demandas por texto (título, responsável, número, categoria/estado) "
-            "e/ou por prioridade. Use para responder sobre demandas específicas."
+            "Busca demandas por texto (título, empresa, número, categoria/estado), "
+            "por prioridade, por instalador ou só as sem data de instalação. "
+            "Devolve também instalador e período de instalação."
         ),
         "parameters": {
             "type": "object",
@@ -113,6 +204,14 @@ DECLARACOES: list[dict] = [
                 "busca": {
                     "type": "string",
                     "description": "Texto a procurar no título, responsável, número ou categoria.",
+                },
+                "instalador": {
+                    "type": "string",
+                    "description": "Nome do instalador, para listar as obras dele.",
+                },
+                "sem_data": {
+                    "type": "boolean",
+                    "description": "Só as demandas sem data de instalação.",
                 },
                 "prioridade": {
                     "type": "string",

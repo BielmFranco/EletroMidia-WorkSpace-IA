@@ -26,3 +26,19 @@ class ColunaMover(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     posicao: int = Field(ge=0)
+
+
+class ColunaInstalacao(BaseModel):
+    """Liga ou desliga a marca de "instalação marcada" numa coluna."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ativa: bool
+
+
+class InstaladorNome(BaseModel):
+    """Nome de instalador, para cadastrar."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nome: str = Field(min_length=1, max_length=160)

@@ -36,9 +36,10 @@ from app.importacao import leitor, normalizacao, presets
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.backup import PedidoRestauracao
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao, PedidoValores
-from app.schemas.kanban import ColunaMover, ColunaNome
+from app.schemas.kanban import ColunaInstalacao, ColunaMover, ColunaNome, InstaladorNome
 from app.schemas.ticket import (
     PedidoExclusaoLote,
+    PedidoMoverLote,
     TicketCriar,
     TicketEditar,
     TicketMover,
@@ -47,12 +48,13 @@ from app.ia.modelo import GeminiModelo
 from app.schemas.ia import MensagemEntrada
 from app.services import (
     agenda_service,
-    analytics_service,
     backup_service,
     dashboard_service,
     ia_service,
     importacao_service,
     kanban_service,
+    instalador_service,
+    painel_service,
     ticket_service,
 )
 
@@ -449,6 +451,7 @@ def criar_app(
                     {
                         "id": coluna.id,
                         "name": coluna.name,
+                        "instalacao": coluna.marca_instalacao,
                         "total": int(total or 0),
                         "tickets": [_ticket_json(t) for t in tickets],
                     }
@@ -466,6 +469,7 @@ def criar_app(
             "name": coluna.name,
             "position": coluna.position,
             "cards": cards,
+            "instalacao": coluna.marca_instalacao,
         }
 
     @api.get("/colunas")
@@ -535,6 +539,28 @@ def criar_app(
                 ) from erro
             return {"itens": [{"id": c.id, "name": c.name} for c in colunas]}
 
+    @api.post("/colunas/{coluna_id}/instalacao")
+    async def marcar_instalacao(coluna_id: int, dados: ColunaInstalacao) -> dict:
+        """Marca (ou desmarca) a coluna que recebe as obras com data de instalação.
+
+        Ligar já aplica a regra: os cards que tinham data e estavam numa coluna
+        anterior andam para esta, na mesma transação. A resposta diz quantos.
+        """
+        with fabrica_sessao() as sessao:
+            try:
+                coluna = kanban_service.marcar_instalacao(sessao, coluna_id, dados.ativa)
+                movidos = ticket_service.encaminhar_todos(sessao) if dados.ativa else 0
+                sessao.commit()
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            except OperacaoNaoPermitida as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=str(erro)
+                ) from erro
+            return {"id": coluna.id, "instalacao": coluna.marca_instalacao, "movidos": movidos}
+
     @api.delete("/colunas/{coluna_id}")
     async def excluir_coluna(coluna_id: int, destino: int | None = None) -> dict:
         """Exclui a coluna. Com card dentro, exige para onde eles vão."""
@@ -574,12 +600,56 @@ def criar_app(
                 return list(sessao.scalars(consulta))
 
             return {
-                "instaladores": distintos(Ticket.installer),
+                # Cadastrados entram mesmo sem card: é deles que o card escolhe.
+                "instaladores": instalador_service.opcoes(
+                    sessao, distintos(Ticket.installer)
+                ),
                 "empresas": distintos(Ticket.assignee),
                 "categorias": distintos(Ticket.category),
                 "torres": distintos(Ticket.tower),
                 "estados": distintos(Ticket.state),
             }
+
+    # --- Instaladores -------------------------------------------------------
+
+    @api.get("/instaladores")
+    async def listar_instaladores() -> dict:
+        """O cadastro de instaladores, com quantas obras cada um tem nos cards."""
+        with fabrica_sessao() as sessao:
+            obras = {i["nome"]: i["obras"] for i in agenda_service.instaladores(sessao)}
+            return {
+                "itens": [
+                    {"id": i.id, "nome": i.name, "obras": obras.get(i.name, 0)}
+                    for i in instalador_service.listar(sessao)
+                ]
+            }
+
+    @api.post("/instaladores", status_code=status.HTTP_201_CREATED)
+    async def criar_instalador(dados: InstaladorNome) -> dict:
+        with fabrica_sessao() as sessao:
+            try:
+                instalador = instalador_service.criar(sessao, dados.nome)
+            except DadosInvalidos as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
+                ) from erro
+            except OperacaoNaoPermitida as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=str(erro)
+                ) from erro
+            return {"id": instalador.id, "nome": instalador.name, "obras": 0}
+
+    @api.delete("/instaladores/{instalador_id}")
+    async def remover_instalador(instalador_id: int) -> dict:
+        """Tira do cadastro. Os cards com esse nome não mudam."""
+        with fabrica_sessao() as sessao:
+            try:
+                nos_cards = instalador_service.remover(sessao, instalador_id)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            return {"id": instalador_id, "cards_com_o_nome": nos_cards}
 
     @api.get("/importacoes")
     async def listar_importacoes() -> dict:
@@ -616,6 +686,20 @@ def criar_app(
                     for i in linhas
                 ]
             }
+
+    @api.post("/tickets/mover-em-lote")
+    async def mover_em_lote(pedido: PedidoMoverLote) -> dict:
+        """Leva os cards marcados na tela para uma coluna, todos de uma vez."""
+        with fabrica_sessao() as sessao:
+            try:
+                movidos = ticket_service.mover_em_lote(
+                    sessao, pedido.ids, coluna_id=pedido.coluna_id
+                )
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            return {"movidos": movidos}
 
     @api.post("/tickets/excluir-em-lote")
     async def excluir_em_lote(
@@ -898,13 +982,24 @@ def criar_app(
         with fabrica_sessao() as sessao:
             return dashboard_service.resumo(sessao)
 
-    # --- Analytics ----------------------------------------------------------
+    # --- Painel de abertura ----------------------------------------------------
 
-    @api.get("/analytics")
-    async def analytics() -> dict:
-        """Métricas de tempo: lead time, conclusões por dia e taxa de conclusão."""
+    @api.get("/painel")
+    async def painel() -> dict:
+        """Indicadores do topo do painel e os alertas, todos do banco."""
         with fabrica_sessao() as sessao:
-            return analytics_service.resumo(sessao)
+            return painel_service.visao(sessao)
+
+    @api.get("/painel/dia")
+    async def painel_dia(data: str | None = None) -> dict:
+        """O que aconteceu num dia: saldo, histórico e instalações."""
+        with fabrica_sessao() as sessao:
+            try:
+                return painel_service.dia(sessao, _data_filtro(data, "data"))
+            except DadosInvalidos as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
+                ) from erro
 
     # --- Backup ------------------------------------------------------------
 

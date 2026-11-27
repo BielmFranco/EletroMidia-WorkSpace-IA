@@ -53,6 +53,39 @@ def coluna_final(sessao: Session) -> models.ColunaKanban:
     return coluna
 
 
+def coluna_de_instalacao(sessao: Session) -> models.ColunaKanban | None:
+    """A coluna marcada como "instalação marcada", se alguma estiver."""
+    return sessao.scalars(
+        select(models.ColunaKanban).where(models.ColunaKanban.marca_instalacao.is_(True))
+    ).first()
+
+
+def marcar_instalacao(sessao: Session, coluna_id: int, ativa: bool) -> models.ColunaKanban:
+    """Liga ou desliga a marca de "instalação marcada" numa coluna.
+
+    No máximo uma coluna carrega a marca: ligar numa desliga nas outras. A
+    última coluna é recusada — ela conclui os cards, e mandar para lá toda obra
+    com data marcaria como concluída uma instalação que ainda nem aconteceu.
+
+    Não faz commit: quem chama aplica a regra aos cards na mesma transação.
+    """
+    coluna = obter_coluna(sessao, coluna_id)
+    if ativa:
+        if coluna.id == coluna_final(sessao).id:
+            raise OperacaoNaoPermitida(
+                "A última coluna conclui os cards e não pode receber as obras "
+                "com instalação marcada. Escolha uma coluna antes dela."
+            )
+        sessao.execute(
+            update(models.ColunaKanban)
+            .where(models.ColunaKanban.id != coluna.id)
+            .values(marca_instalacao=False)
+        )
+    coluna.marca_instalacao = ativa
+    sessao.flush()
+    return coluna
+
+
 def obter_coluna(sessao: Session, coluna_id: int) -> models.ColunaKanban:
     coluna = sessao.get(models.ColunaKanban, coluna_id)
     if coluna is None:

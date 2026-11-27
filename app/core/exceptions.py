@@ -12,6 +12,15 @@ class AIDMError(Exception):
     """Raiz de todos os erros previstos da aplicação."""
 
 
+class BancoIncompativel(AIDMError):
+    """O banco não pode ser aberto por ESTE programa sem risco de estragá-lo.
+
+    Ou ele foi atualizado por uma versão mais nova do app, ou tem conteúdo que
+    este programa não consegue ler. Nos dois casos, abrir e migrar gravaria
+    por cima de dados que o programa não entende.
+    """
+
+
 class ConfiguracaoInvalida(AIDMError):
     """Ambiente mal configurado: diretório inacessível, variável faltando."""
 
