@@ -46,6 +46,25 @@ atrasado.
 - Nenhuma cor fixa em componente: tudo é token em
   `frontend/src/estilo/base.css`. O estilo de uma tela mora no `<style>`
   do componente dela, onde o Svelte o isola.
+- Preferências visuais (tema, brilho, opacidade, fonte) ficam no
+  `localStorage`, em `lib/preferencias.svelte.js`: são conveniência de quem
+  está na frente da tela, não dado do sistema, e nunca vão para o banco.
+- Antes de mexer em tela, leia `docs/DESIGN.md`: as referências visuais, o
+  catálogo de componentes e o prompt que se cola na conversa.
+  `docs/FERRAMENTAS.md` diz o que a janela aguenta e o que vale instalar.
+- **Nunca `setAttribute("style", …)` nem `el.style.cssText = …`.** A CSP é
+  `style-src 'self'` sem `unsafe-inline`: o estilo montado em string é
+  bloqueado e some sem quebrar teste nenhum. O CSSOM
+  (`el.style.setProperty(...)`) passa — e é o que o Svelte compila a partir
+  de `style="width: {x}%"` num componente, então essa forma é segura.
+  Biblioteca de animação só entra depois de testada contra a CSP.
+- A cor tem quatro papéis e só eles: `--brand` é a marca, o foco e a ação
+  principal; `--green`, `--amber` e `--red` dizem estado; `--p-*` dizem
+  prioridade; `--grafico` é a barra neutra. Não há paleta de categorias —
+  cor que não responde "o que isto significa?" sai.
+- A fonte é a Inter, embutida de `@fontsource-variable/inter` (OFL-1.1) por
+  `src/estilo/fonte.css`. Só os recortes `latin` e `latin-ext` entram no
+  `dist/`; a licença vai junto em `public/LICENSE-Inter.txt`.
 - Nada de CDN. A CSP recusa origem externa, então uma dependência remota
   simplesmente não carrega.
 - Nenhum dado de exemplo na aplicação final. Tela sem dados diz que está vazia.
@@ -55,6 +74,26 @@ atrasado.
 Todo teste roda com `AIDM_DATA_DIR` apontando para um diretório temporário
 (fixture `ambiente_limpo`). Nenhum teste encosta em
 `%LOCALAPPDATA%\AI-Demand-Manager`.
+
+**Programa mais velho que o banco não abre.** Em 27/11/2026 o app instalado,
+de dois dias antes, abriu o banco de uma versão mais nova, leu-o como vazio e
+gravou o quadro padrão por cima de páginas do banco real. Só não houve perda
+porque a gravação ficou no WAL. Desde então `migracao.verificar_compatibilidade`
+roda no `main` antes de qualquer gravação — inclusive o backup de rotina — e
+recusa abrir quando o banco está numa revisão que o programa não conhece ou
+quando o arquivo tem conteúdo e nenhuma tabela de versão. Ela lê em modo
+imutável. Consequência prática: **depois de mudar o banco, gere um instalador
+novo** — o antigo, instalado na máquina, passa a recusar abrir (com uma
+caixa de mensagem explicando), o que é melhor do que estragar os dados.
+
+**Migração se testa com banco cheio.** A fixture migra um banco vazio, e foi
+assim que uma migração passou na suíte toda e quebrou na primeira abertura do
+banco real: ela usava `batch_alter_table`, que recria a tabela, e a chave
+estrangeira dos cards barrou o `DROP TABLE`. Banco vazio não tem card
+apontando para nada. Toda migração nova ganha um caso em
+`tests/test_migracao_com_dados.py`: leva o banco à revisão anterior, põe card
+dentro e só então migra. Para acrescentar coluna no SQLite, `op.add_column`
+direto — sem batch.
 
 `tests/test_servidor.py` sobe o uvicorn de verdade e faz uma requisição real —
 é o que garante que a porta efêmera e o encerramento funcionam.

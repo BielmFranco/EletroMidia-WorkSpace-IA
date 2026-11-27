@@ -34,9 +34,9 @@ Três regras que decidem quase toda discussão de escopo:
 | Importar já na coluna certa | **novo em 25/11** | verificado na tela, base temporária |
 | Kanban: ler, arrastar, criar, editar, excluir | funcionando | verificado na tela |
 | Busca e filtro por prioridade | funcionando | verificado nos 5.780 |
-| Dashboard com dados reais | funcionando | verificado na tela |
+| Panorama com dados reais (hoje no Consultor) | funcionando | verificado na tela |
 | Analytics (lead time, taxa de conclusão) | funcionando | verificado na tela |
-| Assistente Gemini (só consulta) | funciona com chave pessoal | testado ponta a ponta |
+| Consultor Gemini (só consulta) | funciona com chave pessoal | testado ponta a ponta |
 | Cópia de segurança automática + restaurar | **novo em 25/11** | verificado na tela |
 | Lixeira: card excluído volta ou some de vez | **novo em 25/11** | verificado na tela |
 | Instalador, torre e período do serviço | **novo em 25/11** | relatório real importado |
@@ -46,6 +46,19 @@ Três regras que decidem quase toda discussão de escopo:
 | Agenda em texto, pronta para enviar | **novo em 26/11** | verificado na tela |
 | Colunas do quadro editáveis | **novo em 26/11** | verificado na tela |
 | Interface em Svelte 5 + Vite | **novo em 26/11** | 8 telas conferidas na tela |
+| Interface no padrão Linear/Vercel (Inter embutida, ícones de status e prioridade) | **novo em 26/11** | telas conferidas no navegador; janela reaberta |
+| Coluna "Instalação marcada" e card com data de instalação indo para ela | **novo em 26/11** | testes + migração aplicada no banco real; diálogo conferido na tela |
+| Cadastro de instaladores (Configurações), seleção no card, linha por instalador na agenda, aviso "Ver na agenda" ao salvar | **novo em 27/11** | testes + migração no banco real; telas conferidas |
+| Trava: programa mais velho que o banco (ou banco ilegível) não abre | **novo em 27/11** | testes; aceita o banco real sem alterá-lo |
+| Quadro rola sozinho ao arrastar o card até a borda (horizontal e dentro da coluna) | **novo em 27/11** | testes da velocidade + arrasto simulado no navegador |
+| "+ Adicionar instalador" no card (cadastra e grava de uma vez) | **novo em 27/11** | testes + fluxo completo conferido numa pasta isolada |
+| Agenda: linha "Disponíveis" por dia e dias disponíveis por instalador | **novo em 27/11** | testes + conferido na tela |
+| Dashboard e Assistente viram uma aba só, **Consultor**: panorama local (alertas, 4 indicadores, o dia de hoje) em cima e o chat Gemini embaixo; o panorama funciona com a IA desligada. Gráfico de fluxo, rosca e `/painel/fluxo` saíram | **novo em 27/11** | testes + conferido na tela nos dois temas |
+| O Gemini ganhou duas consultas só de leitura (panorama e agenda da semana) e a busca passou a ver instalador e data de instalação | **novo em 27/11** | testes |
+| Faixa de alertas no Kanban, com "Ver no Consultor" | **novo em 27/11** | conferido na tela |
+| Mover os cards selecionados para uma coluna | **novo em 27/11** | testes + conferido na tela |
+| Analytics removido (a regra de data de conclusão continua testada) | **27/11** | suíte completa |
+| Tema claro, fundo da marca, folha de caderno, Central de Acessibilidade | **novo em 27/11** | testes + varredura de 7 telas × 2 temas com fonte 125% |
 | Seleção de cards por bolinha | **novo em 26/11** | verificado na tela |
 | Estado (UF) como campo e filtro | **novo em 25/11** | relatório real importado |
 | Busca que ignora acento e caixa | **novo em 25/11** | verificado na tela |
