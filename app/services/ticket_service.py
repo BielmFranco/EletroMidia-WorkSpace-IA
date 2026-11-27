@@ -132,6 +132,7 @@ def criar_ticket(
     sessao.add(ticket)
     sessao.flush()  # garante o id antes de registrar o histórico
     _registrar(sessao, ticket, ACAO_CRIADO, origem=origem, novo=ticket.title)
+    encaminhar_para_instalacao(sessao, ticket, origem=origem)
     if commit:
         sessao.commit()
     return ticket
@@ -171,12 +172,14 @@ def editar_ticket(
     """
     ticket = obter_ticket(sessao, ticket_id)
     mudancas = dados.model_dump(exclude_unset=True)
+    data_mudou = False
 
     for campo, novo in mudancas.items():
         anterior = getattr(ticket, campo)
         if anterior == novo:
             continue
         setattr(ticket, campo, novo)
+        data_mudou = data_mudou or campo == "start_date"
         _registrar(
             sessao,
             ticket,
@@ -186,9 +189,75 @@ def editar_ticket(
             novo=f"{campo}={novo}",
         )
 
+    # Só quando a data de instalação MUDOU: editar o título de um card que já
+    # tinha data não deve puxá-lo de volta, se o usuário o arrastou para trás.
+    if data_mudou:
+        encaminhar_para_instalacao(sessao, ticket, origem=origem)
+
     if commit:
         sessao.commit()
     return ticket
+
+
+# --- Instalação marcada ------------------------------------------------------
+#
+# Uma coluna pode carregar a marca de "instalação marcada" (ver
+# kanban_service.marcar_instalacao). Card que ganha data de instalação — a
+# `start_date`, que é o que a agenda lê — anda para ela sozinho.
+#
+# Só anda PARA A FRENTE. Card que já está numa coluna depois dela (em
+# andamento, concluído) fica onde está: puxá-lo de volta desfaria a conclusão
+# e apagaria o `completed_at`, que é dado de lead time. E arrastar o card para
+# trás com a mão continua valendo — a regra só roda quando a data muda.
+
+
+def encaminhar_para_instalacao(
+    sessao: Session, ticket: Ticket, *, origem: OrigemAlteracao
+) -> bool:
+    """Leva o card à coluna de instalação marcada, se for o caso.
+
+    Devolve True quando moveu. Não faz commit: roda dentro da transação de
+    quem chamou (criar, editar, importar).
+    """
+    if ticket.start_date is None or ticket.excluido_em is not None:
+        return False
+    destino = kanban_service.coluna_de_instalacao(sessao)
+    if destino is None or ticket.status_id == destino.id:
+        return False
+    # Se a coluna marcada virou a última (alguém a arrastou para o fim), mover
+    # para lá concluiria o card. Melhor não mover do que concluir sem querer.
+    if destino.id == kanban_service.coluna_final(sessao).id:
+        return False
+    atual = kanban_service.obter_coluna(sessao, ticket.status_id)
+    if atual.position >= destino.position:
+        return False
+    mover_ticket(sessao, ticket.id, coluna_id=destino.id, origem=origem, commit=False)
+    return True
+
+
+def encaminhar_todos(
+    sessao: Session, *, origem: OrigemAlteracao = OrigemAlteracao.MANUAL
+) -> int:
+    """Aplica a regra a todos os cards que já têm data. Devolve quantos andaram.
+
+    Roda quando a marca é ligada numa coluna: as obras que já tinham data de
+    instalação vão para ela de uma vez, em vez de esperar cada uma ser editada.
+    """
+    if kanban_service.coluna_de_instalacao(sessao) is None:
+        return 0
+    candidatos = list(
+        sessao.scalars(
+            select(Ticket)
+            .where(Ticket.excluido_em.is_(None), Ticket.start_date.is_not(None))
+            .order_by(Ticket.start_date, Ticket.id)
+        )
+    )
+    movidos = sum(
+        1 for ticket in candidatos if encaminhar_para_instalacao(sessao, ticket, origem=origem)
+    )
+    if movidos:
+        log.info("Instalação marcada: %s card(s) com data mudaram de coluna", movidos)
+    return movidos
 
 
 def _tickets_ordenados(
@@ -374,6 +443,41 @@ def excluir_em_lote(
     return len(ids)
 
 
+def mover_em_lote(
+    sessao: Session,
+    ids: list[int],
+    *,
+    coluna_id: int,
+    origem: OrigemAlteracao = OrigemAlteracao.MANUAL,
+) -> int:
+    """Leva os cards marcados para o fim de uma coluna. Devolve quantos andaram.
+
+    Um a um por `mover_ticket`, e não num UPDATE em conjunto como a exclusão:
+    cada card precisa de posição na coluna nova, histórico e — se o destino
+    for a coluna final — data de conclusão. A seleção é o que está na tela
+    (até 200 por coluna), então o custo é pequeno.
+
+    Tudo numa transação: se um card não existe mais, nenhum anda. Os que já
+    estão na coluna de destino ficam onde estão. Os outros entram no fim dela
+    na mesma ordem em que estavam no quadro — coluna por coluna, de cima para
+    baixo —, não na ordem em que foram clicados.
+    """
+    destino = kanban_service.obter_coluna(sessao, coluna_id)
+    tickets = [obter_ticket(sessao, ticket_id) for ticket_id in dict.fromkeys(ids)]
+    posicao_coluna = {c.id: c.position for c in kanban_service.listar_colunas(sessao)}
+    tickets.sort(key=lambda t: (posicao_coluna.get(t.status_id, 0), t.position, t.id))
+
+    movidos = 0
+    for ticket in tickets:
+        if ticket.status_id == destino.id:
+            continue
+        mover_ticket(sessao, ticket.id, coluna_id=destino.id, origem=origem, commit=False)
+        movidos += 1
+    sessao.commit()
+    log.info("Movidos em lote: %s card(s) para %s", movidos, destino.name)
+    return movidos
+
+
 def contar_vivos_com(sessao: Session, condicoes: list) -> int:
     """Quantos cards vivos batem nas condições. É o número que a tela mostra."""
     total = sessao.scalar(
@@ -456,6 +560,7 @@ def preencher_datas_do_titulo(
             anterior="sem data",
             novo=f"período {dia.isoformat()} (lido do título)",
         )
+        encaminhar_para_instalacao(sessao, ticket, origem=origem)
     if alvos:
         sessao.commit()
         log.info("Datas lidas do título: %s card(s) ganharam período", len(alvos))

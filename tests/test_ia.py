@@ -46,7 +46,50 @@ def test_ferramentas_sao_so_leitura() -> None:
         "resumo_demandas",
         "listar_colunas",
         "buscar_demandas",
+        "panorama_operacao",
+        "agenda_da_semana",
     }
+
+
+def test_toda_ferramenta_tem_declaracao_e_vice_versa() -> None:
+    """Ferramenta sem declaração o modelo não acha; declaração sem ferramenta
+    quebra a conversa quando ele a chama."""
+    assert {d["name"] for d in ferramentas.DECLARACOES} == set(ferramentas.FERRAMENTAS)
+
+
+def test_panorama_e_o_mesmo_da_tela(sessao) -> None:
+    """O consultor e a tela não podem dar números diferentes."""
+    from app.services import painel_service
+
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Obra sem data"))
+
+    assert ferramentas.panorama_operacao(sessao) == painel_service.visao(sessao)
+
+
+def test_agenda_da_semana_traz_disponiveis(sessao) -> None:
+    from app.services import instalador_service
+
+    instalador_service.criar(sessao, "Gleidson")
+
+    agenda = ferramentas.agenda_da_semana(sessao)
+
+    linha = next(l for l in agenda["linhas"] if l["nome"] == "Gleidson")
+    assert linha["obras_na_semana"] == 0
+    assert all("Gleidson" in d["disponiveis"] for d in agenda["dias"])
+
+
+def test_buscar_sem_data_e_por_instalador(sessao) -> None:
+    from datetime import date
+
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Com data", installer="JF", start_date=date(2026, 12, 3)))
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Sem data"))
+
+    sem = ferramentas.buscar_demandas(sessao, sem_data=True)
+    do_jf = ferramentas.buscar_demandas(sessao, instalador="jf")
+
+    assert [d["titulo"] for d in sem] == ["Sem data"]
+    assert [d["titulo"] for d in do_jf] == ["Com data"]
+    assert do_jf[0]["instalacao_inicio"] == "2026-12-03"
 
 
 def test_buscar_demandas(sessao) -> None:

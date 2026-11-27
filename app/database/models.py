@@ -19,6 +19,7 @@ import enum
 from datetime import date, datetime, timezone
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -28,6 +29,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -110,10 +112,37 @@ class ColunaKanban(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
+    # A coluna de "instalação marcada": card que ganha data de instalação anda
+    # para ela (ver ticket_service.encaminhar_para_instalacao). No máximo uma
+    # coluna tem a marca. É campo, e não o nome, para renomear não desligar.
+    marca_instalacao: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
 
     __table_args__ = (UniqueConstraint("name", name="uq_coluna_nome"),)
 
     tickets: Mapped[list["Ticket"]] = relationship(back_populates="status")
+
+
+# --- Instaladores ----------------------------------------------------------
+
+
+class Instalador(Base):
+    """Instalador cadastrado: a equipe de campo que o card escolhe e a agenda lista.
+
+    O card guarda o nome (`tickets.installer`), não um id — a importação traz
+    texto, e tirar alguém do cadastro não pode apagar quem fez cada obra.
+    """
+
+    __tablename__ = "installers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=agora, nullable=False
+    )
+
+    __table_args__ = (UniqueConstraint("name", name="uq_instalador_nome"),)
 
 
 # --- Importações -----------------------------------------------------------

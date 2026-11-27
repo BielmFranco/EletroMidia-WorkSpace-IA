@@ -16,8 +16,8 @@ from app.api import seguranca
 from app.api.server import criar_app
 from app.core import config as config_mod
 from app.core import logging as log_mod
-from app.core.exceptions import AIDMError
-from app.database.migracao import preparar_banco
+from app.core.exceptions import AIDMError, BancoIncompativel
+from app.database.migracao import preparar_banco, verificar_compatibilidade
 from app.services import backup_service
 from app.servidor import HOST, ServidorLocal
 
@@ -40,6 +40,20 @@ def _argumentos(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _avisar_na_tela(texto: str) -> None:
+    """Caixa de mensagem do Windows, para quando a janela do app nem chega a abrir.
+
+    O instalador roda sem console: sem isto, o duplo-clique simplesmente não
+    faria nada e ninguém saberia por quê. Fora do Windows, só o log e o stderr.
+    """
+    try:
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, texto, TITULO, 0x10)  # ícone de erro
+    except Exception:  # noqa: BLE001 — aviso é ajuda, não pode derrubar nada
+        log.debug("Não foi possível mostrar a caixa de mensagem", exc_info=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _argumentos(argv)
 
@@ -57,6 +71,17 @@ def main(argv: list[str] | None = None) -> int:
         log.info("IA desligada: nenhum dado sai desta máquina.")
 
     token = seguranca.gerar_token()
+
+    # Antes de qualquer gravação, inclusive o backup de rotina: um programa
+    # mais antigo que o banco não pode encostar nele. Ver migracao.py.
+    try:
+        verificar_compatibilidade(config)
+    except BancoIncompativel as erro:
+        log.error("Banco recusado: %s", erro)
+        print(f"Erro ao iniciar: {erro}", file=sys.stderr)
+        if not args.servidor:
+            _avisar_na_tela(str(erro))
+        return 1
 
     # Backup antes da migração, de propósito: se uma migração der errado, a
     # cópia do estado anterior já existe. Proteção não é requisito — falhar

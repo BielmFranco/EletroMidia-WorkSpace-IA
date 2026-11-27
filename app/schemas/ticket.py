@@ -138,6 +138,15 @@ class PedidoExclusaoLote(BaseModel):
         return self
 
 
+class PedidoMoverLote(BaseModel):
+    """Cards marcados na tela e a coluna para onde todos vão."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[int] = Field(min_length=1, max_length=2000)
+    coluna_id: int
+
+
 class TicketMover(BaseModel):
     """Destino de um arrasto no Kanban: coluna e índice onde soltar."""
 

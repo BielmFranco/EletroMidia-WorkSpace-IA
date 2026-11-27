@@ -437,3 +437,10 @@ def _aplicar_atualizacoes(
                 origem=OrigemAlteracao.IMPORTACAO,
                 commit=False,
             )
+            # A planilha pode mandar para uma coluna anterior uma obra que tem
+            # data de instalação; a regra da instalação marcada vale igual.
+            ticket_service.encaminhar_para_instalacao(
+                sessao,
+                ticket_service.obter_ticket(sessao, atualizacao.ticket_id),
+                origem=OrigemAlteracao.IMPORTACAO,
+            )
