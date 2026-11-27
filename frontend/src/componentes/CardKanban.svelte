@@ -1,5 +1,6 @@
 <script>
-  import { ROTULO_PRIO, diaMes, textoPeriodo } from "../lib/formato.js";
+  import { diaMes, textoPeriodo } from "../lib/formato.js";
+  import IconePrioridade from "./IconePrioridade.svelte";
 
   let {
     ticket,
@@ -28,6 +29,8 @@
       ></button>
     {/if}
 
+    <!-- Anatomia do card do Linear: identificador miúdo no alto, título,
+         e uma fileira de metadados com a prioridade primeiro. -->
     <div
       class="card"
       class:selecionavel={modoSelecao}
@@ -47,14 +50,17 @@
         }
       }}
     >
+      {#if ticket.external_id || ticket.state}
+        <div class="card-topo">
+          {#if ticket.external_id}<span class="card-id">Nº {ticket.external_id}</span>{/if}
+          {#if ticket.state}<span class="card-uf">{ticket.state}</span>{/if}
+        </div>
+      {/if}
+
       <p class="card-titulo">{ticket.title}</p>
 
       <div class="card-meta">
-        <span class="prio prio-{ticket.priority}">
-          {ROTULO_PRIO[ticket.priority] ?? ticket.priority}
-        </span>
-        {#if ticket.assignee}<span class="chip">{ticket.assignee}</span>{/if}
-        {#if ticket.installer}<span class="chip chip-caixa">{ticket.installer}</span>{/if}
+        <IconePrioridade prioridade={ticket.priority} />
         {#if ticket.start_date}
           <span class="periodo" title="Período do serviço">
             {textoPeriodo(ticket.start_date, ticket.end_date)}
@@ -63,10 +69,13 @@
         {#if ticket.due_date}
           <span class="prazo" title="Prazo de contrato">Prazo {diaMes(ticket.due_date)}</span>
         {/if}
-        {#if ticket.category}<span class="chip chip-caixa">{ticket.category}</span>{/if}
-        {#if ticket.state}<span class="chip chip-caixa">{ticket.state}</span>{/if}
-        {#if ticket.external_id}<span class="chip">Nº {ticket.external_id}</span>{/if}
+        {#if ticket.installer}<span class="etiqueta">{ticket.installer}</span>{/if}
+        {#if ticket.category}<span class="etiqueta">{ticket.category}</span>{/if}
       </div>
+
+      {#if ticket.assignee}
+        <p class="card-dono" title="Empresa de elevador">{ticket.assignee}</p>
+      {/if}
     </div>
   </div>
 </svelte:boundary>
@@ -75,7 +84,7 @@
   .linha {
     display: flex;
     align-items: flex-start;
-    gap: 9px;
+    gap: 8px;
   }
 
   .linha.em-selecao .card {
@@ -84,47 +93,31 @@
   }
 
   .card {
-    background: var(--surface-2);
-    border: 1px solid var(--border-forte);
-    border-left: 3px solid var(--border-forte);
-    border-radius: var(--raio-pequeno);
-    padding: 11px 12px;
-    cursor: grab;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
     width: 100%;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--raio);
+    padding: 10px 12px 11px;
+    cursor: grab;
     text-align: left;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
-    transition: border-color 0.12s ease, transform 0.08s ease, box-shadow 0.12s ease;
+    box-shadow: var(--sombra-1);
+    transition: border-color 0.12s ease, background 0.12s ease;
   }
 
+  /* Hover só acende a borda e o fundo um degrau. Card que pula ao passar o
+     mouse cansa num quadro de sessenta. */
   .card:hover {
+    background: var(--card-hover);
     border-color: var(--border-forte);
-    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
-  }
-
-  .card:focus-visible {
-    outline: 2px solid var(--brand-ink);
-    outline-offset: 1px;
   }
 
   .card:active {
     cursor: grabbing;
   }
 
-  /* A borda esquerda do card ecoa a prioridade. */
-  .card[data-prio="critica"] {
-    border-left-color: var(--p-critica);
-  }
-  .card[data-prio="alta"] {
-    border-left-color: var(--p-alta);
-  }
-  .card[data-prio="media"] {
-    border-left-color: var(--p-media);
-  }
-  .card[data-prio="baixa"] {
-    border-left-color: var(--p-baixa);
-  }
-
-  /* No modo de seleção o card não arrasta e vira alvo de clique. */
   .card.selecionavel {
     cursor: pointer;
   }
@@ -132,70 +125,101 @@
   /* Marcado é um realce, não uma troca de cor: o quadro continua legível com
      metade dos cards selecionados. */
   .card.selecionado {
-    border-color: var(--brand);
-    border-left-color: var(--brand);
+    border-color: var(--brand-linha);
+    box-shadow: 0 0 0 1px var(--brand-linha);
+  }
+
+  .card-topo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: var(--t-xs);
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .card-id {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .card-uf {
+    flex: none;
+    font-weight: 500;
   }
 
   .card-titulo {
-    margin: 0 0 9px;
-    font-size: 13px;
-    line-height: 1.35;
+    margin: 0;
+    font-size: var(--t-md);
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: -0.008em;
     color: var(--text);
   }
 
   .card-meta {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
-    font-size: 11px;
+    min-height: 20px;
+    font-size: var(--t-xs);
     color: var(--text-2);
   }
 
-  .chip {
-    font-size: 11px;
+  /* Etiqueta com contorno, como a label do Linear: diz a categoria sem
+     disputar atenção com o título. */
+  .etiqueta {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    max-width: 100%;
+    padding: 0 7px;
+    border: 1px solid var(--border-forte);
+    border-radius: var(--pill);
     color: var(--text-2);
-  }
-
-  .chip-caixa {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 2px 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .periodo {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--brand-ink);
+    font-weight: 500;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
   }
 
   .prazo {
-    font-size: 11px;
     color: var(--text-3);
+  }
+
+  .card-dono {
+    margin: 0;
+    font-size: var(--t-xs);
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .marca {
     flex: none;
     position: relative;
-    margin-top: 13px;
-    width: 20px;
-    height: 20px;
+    margin-top: 12px;
+    width: 18px;
+    height: 18px;
     padding: 0;
-    border: 2px solid var(--border-forte);
+    border: 1.5px solid var(--border-forte);
     border-radius: 50%;
-    background: var(--surface-2);
+    background: transparent;
     cursor: pointer;
     transition: background 0.12s ease, border-color 0.12s ease;
   }
 
   .marca:hover {
-    border-color: var(--brand-ink);
-  }
-
-  .marca:focus-visible {
-    outline: 2px solid var(--brand-ink);
-    outline-offset: 2px;
+    border-color: var(--text-2);
   }
 
   .marca[aria-pressed="true"] {
@@ -208,11 +232,11 @@
     content: "";
     position: absolute;
     left: 5px;
-    top: 1px;
+    top: 1.5px;
     width: 4px;
-    height: 9px;
+    height: 8px;
     border: solid var(--brand-contrast);
-    border-width: 0 2px 2px 0;
+    border-width: 0 1.75px 1.75px 0;
     transform: rotate(45deg);
   }
 </style>

@@ -57,6 +57,22 @@
     }
   }
 
+  // A última coluna conclui os cards; o backend recusa marcá-la, e a tela
+  // diz por quê antes de alguém tentar.
+  const ehUltima = $derived(indice === total - 1);
+
+  async function alternarInstalacao(evento) {
+    const ativa = evento.currentTarget.checked;
+    try {
+      const feito = await postar(`/colunas/${coluna.id}/instalacao`, { ativa });
+      aoMudar(feito.movidos);
+    } catch (falha) {
+      evento.currentTarget.checked = !ativa;
+      aviso = falha.message;
+      avisoRuim = true;
+    }
+  }
+
   function clicarExcluir() {
     if (!armado) {
       armado = true;
@@ -112,6 +128,23 @@
     </button>
   </div>
 
+  <label class="instalacao" class:travada={ehUltima && !coluna.instalacao}>
+    <input
+      type="checkbox"
+      checked={coluna.instalacao}
+      disabled={ehUltima && !coluna.instalacao}
+      onchange={alternarInstalacao}
+    />
+    <span>
+      Recebe as obras com data de instalação
+      <small>
+        {ehUltima && !coluna.instalacao
+          ? "A última coluna conclui os cards — escolha uma antes dela."
+          : "Card que ganhar data vem para cá e entra na agenda. Só anda para a frente."}
+      </small>
+    </span>
+  </label>
+
   {#if pedindoDestino}
     <div class="linha">
       <select class="entrada" bind:value={destino} aria-label="Coluna de destino dos cards">
@@ -163,6 +196,33 @@
   .entrada:focus-visible {
     outline: 2px solid var(--brand-ink);
     outline-offset: 1px;
+  }
+
+  .instalacao {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: var(--t-sm);
+    color: var(--text-2);
+    cursor: pointer;
+  }
+
+  .instalacao input {
+    margin: 2px 0 0;
+    accent-color: var(--brand);
+  }
+
+  .instalacao small {
+    display: block;
+    margin-top: 2px;
+    font-size: var(--t-xs);
+    line-height: 1.45;
+    color: var(--text-3);
+  }
+
+  .instalacao.travada {
+    cursor: not-allowed;
+    opacity: 0.6;
   }
 
   .aviso {

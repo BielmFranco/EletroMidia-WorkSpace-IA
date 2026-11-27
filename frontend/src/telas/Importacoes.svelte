@@ -454,7 +454,7 @@
 
   .resumo .num {
     font-size: 18px;
-    font-weight: 650;
+    font-weight: 600;
     margin-right: 6px;
   }
 

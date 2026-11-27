@@ -2,6 +2,9 @@
   // Barras horizontais proporcionais ao maior valor da série. Sem biblioteca
   // de gráfico: são três divs e uma regra de três, e qualquer pacote de
   // charting pesaria mais que a tela inteira.
+  // A barra é neutra por padrão. Cor só entra quando a série tem significado
+  // próprio — a prioridade, via `classeFill`. Um arco-íris por posição
+  // enfeitava e não dizia nada.
   let { itens, classeFill = null } = $props();
 
   const maior = $derived(Math.max(1, ...itens.map((i) => i.total)));
@@ -35,13 +38,13 @@
 
   .barra-linha {
     display: grid;
-    grid-template-columns: 120px 1fr 32px;
+    grid-template-columns: 132px 1fr 36px;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
   }
 
   .barra-rotulo {
-    font-size: 12px;
+    font-size: var(--t-md);
     color: var(--text-2);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -49,16 +52,16 @@
   }
 
   .barra-trilho {
-    background: var(--surface-2);
-    border-radius: 999px;
-    height: 10px;
+    background: var(--grafico-trilho);
+    border-radius: var(--pill);
+    height: 6px;
     overflow: hidden;
   }
 
   .barra-fill {
     height: 100%;
-    background: var(--brand);
-    border-radius: 999px;
+    background: var(--grafico);
+    border-radius: var(--pill);
     min-width: 2px;
     transition: width 0.3s ease;
   }
@@ -74,6 +77,13 @@
   }
   .barra-fill:global(.fill-prio-baixa) {
     background: var(--p-baixa);
+  }
+
+  .barra-num {
+    text-align: right;
+    font-size: var(--t-md);
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
   }
 
   .barras-vazio {

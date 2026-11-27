@@ -1,10 +1,12 @@
 <script>
   import { api, postar, consulta } from "../lib/api.js";
-  import { app, carregarSaude } from "../lib/estado.svelte.js";
-  import { dataLegivel } from "../lib/formato.js";
-  import { indiceDestino } from "../lib/arrasto.js";
+  import { app, carregarSaude, irPara, verNaAgenda } from "../lib/estado.svelte.js";
+  import { dataLegivel, rotuloDia } from "../lib/formato.js";
+  import { indiceDestino, velocidadeBorda } from "../lib/arrasto.js";
   import CardKanban from "../componentes/CardKanban.svelte";
   import EditorColuna from "../componentes/EditorColuna.svelte";
+  import IconeStatus from "../componentes/IconeStatus.svelte";
+  import Icone from "../componentes/Icone.svelte";
   import DialogoCard from "../componentes/DialogoCard.svelte";
 
   // O filtro inteiro roda no servidor: a rota devolve no máximo 200 cards por
@@ -18,8 +20,6 @@
     torre: "",
     estado: "",
     importacao: "",
-    de: "",
-    ate: "",
   });
 
   let colunas = $state([]);
@@ -42,6 +42,29 @@
   let armadoFiltro = $state(false);
 
   let menuAberto = $state(null); // id da coluna com o editor aberto
+
+  // Card salvo com data de instalação: a obra já está na agenda, e o aviso
+  // leva até ela. { titulo, start_date, instalador } | null
+  let naAgenda = $state(null);
+
+  // Alertas do panorama (os mesmos do Consultor), numa faixa fina acima do
+  // quadro. Fechar esconde até a próxima vez que a tela abrir.
+  let alertas = $state([]);
+  let alertasFechados = $state(false);
+
+  async function carregarAlertas() {
+    try {
+      alertas = (await api("/painel")).alertas;
+    } catch {
+      alertas = []; // faixa de aviso não derruba o quadro
+    }
+  }
+
+  function aposSalvar(salvo) {
+    naAgenda = salvo?.start_date ? salvo : null;
+    carregar();
+    carregarOpcoes();
+  }
   let dialogo = $state(null);
 
   const totalDoFiltro = $derived(colunas.reduce((soma, c) => soma + c.total, 0));
@@ -55,6 +78,7 @@
       if (meu !== pedido) return; // filtro mudou enquanto isto vinha
       colunas = dados.colunas;
       erro = "";
+      carregarAlertas();
     } catch (falha) {
       if (meu !== pedido) return;
       erro = `Falha ao carregar o quadro: ${falha.message}`;
@@ -88,9 +112,54 @@
 
   // --- Arrasto -------------------------------------------------------------
 
+  // --- Rolagem automática --------------------------------------------------
+  // Enquanto um card é arrastado, um laço por quadro (requestAnimationFrame)
+  // rola o quadro na horizontal e a coluna sob o cursor na vertical, quando o
+  // cursor encosta numa borda. A posição vem do `dragover` da janela, que o
+  // navegador dispara mesmo com o mouse parado.
+  let quadroEl = $state(null);
+  let ponteiro = null; // { x, y } do último dragover
+  let laco = 0;
+
+  function rastrear(evento) {
+    if (arrastando) ponteiro = { x: evento.clientX, y: evento.clientY };
+  }
+
+  function rolarSozinho() {
+    if (!arrastando || !quadroEl) {
+      laco = 0;
+      return;
+    }
+    if (ponteiro) {
+      const area = quadroEl.getBoundingClientRect();
+      const vx = velocidadeBorda(ponteiro.x, area.left, area.right);
+      if (vx) quadroEl.scrollLeft += vx;
+
+      // A coluna sob o cursor rola na vertical do mesmo jeito: coluna de 59
+      // cards também esconde o fim dela.
+      const corpo = document
+        .elementFromPoint(ponteiro.x, ponteiro.y)
+        ?.closest(".coluna-corpo");
+      if (corpo) {
+        const caixa = corpo.getBoundingClientRect();
+        const vy = velocidadeBorda(ponteiro.y, caixa.top, caixa.bottom);
+        if (vy) corpo.scrollTop += vy;
+      }
+    }
+    laco = requestAnimationFrame(rolarSozinho);
+  }
+
+  function pararRolagem() {
+    if (laco) cancelAnimationFrame(laco);
+    laco = 0;
+    ponteiro = null;
+  }
+
   function comecarArrasto(ticket, evento) {
     arrastando = { ...ticket, colunaId: colunaDoTicket(ticket.id) };
     evento.dataTransfer.effectAllowed = "move";
+    ponteiro = { x: evento.clientX, y: evento.clientY };
+    if (!laco) laco = requestAnimationFrame(rolarSozinho);
   }
 
   function colunaDoTicket(id) {
@@ -126,6 +195,7 @@
     evento.preventDefault();
     const movido = arrastando;
     const destino = alvo;
+    pararRolagem();
     arrastando = null;
     alvo = null;
     if (!movido || !destino) return;
@@ -155,6 +225,7 @@
   }
 
   function sairSelecao() {
+    destinoLote = "";
     modoSelecao = false;
     selecionados = new Set();
     confirmandoLote = false;
@@ -187,6 +258,27 @@
       erro = falha.message;
       confirmandoLote = false;
       armadoFiltro = false;
+    }
+  }
+
+  // Mover os marcados para uma coluna. Reversível (é só mover de volta), então
+  // não pede confirmação como a lixeira pede.
+  let destinoLote = $state("");
+
+  async function moverSelecionados() {
+    if (!destinoLote || selecionados.size === 0) return;
+    const nome = colunas.find((c) => c.id === Number(destinoLote))?.name ?? "";
+    try {
+      const dados = await postar("/tickets/mover-em-lote", {
+        ids: [...selecionados],
+        coluna_id: Number(destinoLote),
+      });
+      sairSelecao();
+      await carregar();
+      avisoLote = `${dados.movidos} card(s) movido(s) para ${nome}.`;
+      erro = "";
+    } catch (falha) {
+      erro = `Não foi possível mover: ${falha.message}`;
     }
   }
 
@@ -255,6 +347,8 @@
   carregar();
 </script>
 
+<svelte:window ondragover={rastrear} />
+
 <section class="view tela">
   <div class="barra">
     <div class="filtros">
@@ -297,13 +391,6 @@
         </select>
       {/if}
 
-      <label class="data"><span>De</span>
-        <input class="campo" type="date" bind:value={filtro.de} onchange={carregar} />
-      </label>
-      <label class="data"><span>Até</span>
-        <input class="campo" type="date" bind:value={filtro.ate} onchange={carregar} />
-      </label>
-
       {#if algumFiltro}
         <button class="botao" type="button" onclick={limparFiltros}>Limpar filtros</button>
         <span class="achados">{totalDoFiltro} card(s) no filtro</span>
@@ -326,20 +413,67 @@
   {#if erro}<p class="erro">{erro}</p>{/if}
   {#if avisoLote}<p class="erro aviso-ok">{avisoLote}</p>{/if}
 
-  <div class="quadro" aria-label="Quadro Kanban">
+  {#if alertas.length && !alertasFechados}
+    {@const pior = alertas.find((a) => a.nivel === "risco") ?? alertas[0]}
+    <div class="faixa-alertas {pior.nivel}" role="status">
+      <i aria-hidden="true"></i>
+      <span class="faixa-texto">
+        {pior.texto}{#if alertas.length > 1}<em> · e mais {alertas.length - 1} alerta(s)</em>{/if}
+      </span>
+      <button class="botao botao-mini" type="button" onclick={() => irPara("consultor")}>
+        Ver no Consultor
+      </button>
+      <button
+        class="botao botao-mini botao-discreto"
+        type="button"
+        aria-label="Fechar alertas"
+        onclick={() => (alertasFechados = true)}>✕</button
+      >
+    </div>
+  {/if}
+
+  {#if naAgenda}
+    <div class="na-agenda" role="status">
+      <span>
+        <strong>{naAgenda.titulo}</strong> está na agenda em {rotuloDia(naAgenda.start_date)}{naAgenda.instalador
+          ? `, na linha de ${naAgenda.instalador}`
+          : ", na linha Sem instalador"}.
+      </span>
+      <button class="botao botao-mini" type="button" onclick={() => verNaAgenda(naAgenda.start_date)}>
+        Ver na agenda
+      </button>
+      <button
+        class="botao botao-mini botao-discreto"
+        type="button"
+        aria-label="Fechar aviso"
+        onclick={() => (naAgenda = null)}>✕</button
+      >
+    </div>
+  {/if}
+
+  <div class="quadro" aria-label="Quadro Kanban" bind:this={quadroEl}>
     {#each colunas as coluna, indice (coluna.id)}
       <section class="coluna">
         <header class="coluna-cabecalho">
+          <!-- A última coluna é a que marca conclusão (o backend lê isso pela
+               posição). O ícone de status mostra isso — check cheio na
+               última — e sem ele reordenar o quadro mudaria o cálculo de lead
+               time em silêncio. -->
+          <IconeStatus {indice} total={colunas.length} />
           <span class="coluna-nome" title={coluna.name}>{coluna.name}</span>
           <span class="coluna-contagem">{coluna.total}</span>
-          <!-- A última coluna é a que marca conclusão (o backend lê isso pela
-               posição). Sem o selo, reordenar o quadro mudaria o cálculo de
-               lead time em silêncio. -->
-          {#if indice === colunas.length - 1}
-            <span class="coluna-selo" title="Card que chega nesta coluna é marcado como concluído">
-              conclui
+          {#if coluna.instalacao}
+            <!-- A coluna que recebe sozinha as obras com data. Sem o aviso,
+                 o card "pularia" de coluna sem explicação. -->
+            <span
+              class="coluna-instalacao"
+              title="Obra com data de instalação vem para esta coluna e aparece na agenda"
+            >
+              <Icone nome="agenda" tamanho={13} />
+              <span class="sr-only">Recebe as obras com data de instalação</span>
             </span>
           {/if}
+          <span class="coluna-espaco"></span>
           {#if !modoSelecao}
             <button
               class="coluna-menu"
@@ -374,7 +508,7 @@
               aoAbrir={(t) => dialogo.abrirEdicao(t)}
               aoAlternar={alternar}
               aoArrastar={comecarArrasto}
-              aoSoltar={() => { arrastando = null; alvo = null; }}
+              aoSoltar={() => { arrastando = null; alvo = null; pararRolagem(); }}
             />
           {/each}
           {#if alvo?.colunaId === coluna.id && alvo.indice >= coluna.tickets.length}
@@ -453,6 +587,28 @@
             : `Mandar os ${totalDoFiltro} do filtro, inclusive os ${escondidos} fora da tela`}
         </button>
       {/if}
+      <!-- Mover os marcados: escolhe a coluna e confirma no botão ao lado. -->
+      <span class="mover">
+        <select
+          class="campo"
+          bind:value={destinoLote}
+          disabled={selecionados.size === 0}
+          aria-label="Coluna para onde mover os cards marcados"
+        >
+          <option value="">Mover para…</option>
+          {#each colunas as c (c.id)}
+            <option value={String(c.id)}>{c.name}</option>
+          {/each}
+        </select>
+        <button
+          class="botao"
+          type="button"
+          disabled={!destinoLote || selecionados.size === 0}
+          onclick={moverSelecionados}
+        >
+          Mover{selecionados.size ? ` ${selecionados.size}` : ""}
+        </button>
+      </span>
       <button
         class="botao botao-perigo"
         class:confirmando={confirmandoLote}
@@ -470,148 +626,229 @@
     </div>
   {/if}
 
-  <DialogoCard bind:this={dialogo} {colunas} aoSalvar={carregar} />
+  <DialogoCard
+    bind:this={dialogo}
+    {colunas}
+    aoSalvar={aposSalvar}
+    instaladores={opcoes.instaladores ?? []}
+    empresas={opcoes.empresas ?? []}
+  />
 </section>
 
 <style>
   .tela {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 14px;
     /* Âncora da barra flutuante do modo de seleção. */
     position: relative;
   }
 
+  /* Barra de visão, como a do Linear: uma fileira rente, sem moldura. Os
+     filtros são controles da tela, não um formulário dentro de uma caixa. */
   .barra {
     display: flex;
     justify-content: space-between;
+    align-items: flex-start;
     gap: 12px;
-    flex-wrap: wrap;
     flex: none;
   }
 
   .filtros {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
     flex: 1;
     min-width: 0;
     flex-wrap: wrap;
   }
 
   .busca {
-    min-width: 230px;
+    flex: 0 1 260px;
+    min-width: 200px;
   }
 
-  .data {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
+  /* Um select fica tão largo quanto a maior opção dele, e nomes de empresa
+     esticavam a barra inteira. */
+  .filtros select.campo {
+    max-width: 176px;
     color: var(--text-2);
   }
 
   .achados {
-    font-size: 12px;
-    color: var(--text-2);
-    align-self: center;
+    font-size: var(--t-sm);
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
   }
 
   .aviso-ok {
     color: var(--green);
   }
 
-  .quadro {
-    display: flex;
-    gap: 16px;
-    align-items: flex-start;
-    flex: 1;
-    min-height: 0;
-    overflow-x: auto;
-    padding-bottom: 8px;
-  }
-
-  .coluna {
-    flex: 0 0 272px;
-    display: flex;
-    flex-direction: column;
-    max-height: 100%;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--raio);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
-  }
-
-  .coluna-cabecalho {
+  .faixa-alertas {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 7px;
-    padding: 13px 14px;
-    border-bottom: 1px solid var(--border);
+    gap: 10px;
+    min-width: 0;
+    padding: 4px 6px 4px 12px;
+    border-radius: var(--raio);
+    font-size: var(--t-md);
+    color: var(--text);
   }
 
-  .coluna-nome {
+  .faixa-alertas i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+  }
+
+  .faixa-alertas.risco {
+    background: color-mix(in srgb, var(--red) 11%, transparent);
+    border: 1px solid color-mix(in srgb, var(--red) 26%, transparent);
+  }
+
+  .faixa-alertas.risco i {
+    background: var(--red);
+  }
+
+  .faixa-alertas.atencao {
+    background: color-mix(in srgb, var(--amber) 9%, transparent);
+    border: 1px solid color-mix(in srgb, var(--amber) 24%, transparent);
+  }
+
+  .faixa-alertas.atencao i {
+    background: var(--amber);
+  }
+
+  .faixa-texto {
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 600;
-    font-size: 13px;
+  }
+
+  .faixa-texto em {
+    font-style: normal;
+    color: var(--text-3);
+  }
+
+  .na-agenda {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-self: flex-start;
+    padding: 6px 6px 6px 14px;
+    border: 1px solid var(--border-forte);
+    border-radius: var(--raio);
+    background: var(--surface-2);
+    font-size: var(--t-md);
+    color: var(--text-2);
+  }
+
+  .na-agenda strong {
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  /* position: relative faz o quadro conter também os elementos absolutos
+     dos cards (textos para leitor de tela, marcas). Um contêiner de rolagem
+     sem posição deixa absoluto escapar, e a tela inteira passava a rolar
+     de lado. */
+  .quadro {
+    position: relative;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    flex: 1;
+    min-height: 0;
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+
+  /* Coluna é uma raia, não uma caixa: fundo um tom acima, sem borda. A borda
+     fica para o card, que é o objeto de verdade. */
+  .coluna {
+    flex: 0 0 292px;
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+    background: var(--tinta);
+    border-radius: var(--raio-g);
+  }
+
+  .coluna-cabecalho {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 8px 0 12px;
+  }
+
+  .coluna-nome {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+    font-size: var(--t-md);
   }
 
   .coluna-contagem {
-    min-width: 22px;
-    text-align: center;
-    font-size: 12px;
-    color: var(--text-2);
-    background: var(--surface-2);
-    border-radius: 999px;
-    padding: 1px 8px;
+    font-size: var(--t-md);
+    color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
 
-  .coluna-selo {
-    font-size: 9px;
-    font-weight: 650;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+  .coluna-espaco {
+    flex: 1;
+  }
+
+  .coluna-instalacao {
+    display: inline-flex;
     color: var(--text-3);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 1px 6px;
   }
 
   .coluna-menu {
     appearance: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
     border: none;
     background: transparent;
     color: var(--text-3);
-    font-size: 16px;
+    font-size: 15px;
     line-height: 1;
-    padding: 2px 4px;
     border-radius: var(--raio-pequeno);
     cursor: pointer;
+    opacity: 0.6;
+    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+  }
+
+  /* O menu da coluna aparece inteiro só quando a raia está em uso: em
+     repouso, sete "⋯" no alto do quadro são ruído. Com teclado ele aparece
+     no foco, então nada fica escondido de quem não usa mouse. */
+  .coluna:hover .coluna-menu,
+  .coluna-menu:focus-visible,
+  .coluna-menu[aria-expanded="true"] {
+    opacity: 1;
   }
 
   .coluna-menu:hover {
     color: var(--text);
-    background: var(--surface-2);
-  }
-
-  .coluna-menu:focus-visible {
-    outline: 2px solid var(--brand-ink);
-    outline-offset: 1px;
+    background: var(--hover);
   }
 
   .coluna-corpo {
     display: flex;
     flex-direction: column;
-    gap: 9px;
-    padding: 12px;
+    gap: 6px;
+    padding: 2px 6px 8px;
     overflow-y: auto;
-    min-height: 80px;
+    min-height: 64px;
     flex: 1;
   }
 
@@ -620,100 +857,108 @@
   .marca-drop {
     height: 2px;
     background: var(--brand);
-    border-radius: 999px;
-    margin: -4px 0;
+    border-radius: var(--pill);
+    margin: -2px 2px;
   }
 
   .coluna-vazia {
     margin: 0;
     text-align: center;
     color: var(--text-3);
-    font-size: 12px;
-    padding: 12px 0;
+    font-size: var(--t-sm);
+    padding: 14px 0;
   }
 
   .coluna-mais {
-    margin: 0;
+    margin: 2px 0 0;
     text-align: center;
     color: var(--text-3);
-    font-size: 11px;
+    font-size: var(--t-xs);
   }
 
-  /* Tracejado porque ainda não é uma coluna: é o convite para criar uma. */
+  /* Ainda não é uma coluna: é o convite para criar uma. */
   .coluna-nova {
-    flex: 0 0 212px;
+    flex: 0 0 220px;
     background: transparent;
-    border-style: dashed;
-    box-shadow: none;
+    border: 1px dashed var(--border-forte);
   }
 
   .nova-abrir {
     appearance: none;
     width: 100%;
+    height: 40px;
     border: none;
     background: transparent;
-    color: var(--text-2);
+    color: var(--text-3);
     font: inherit;
-    font-weight: 550;
-    font-size: 13px;
-    padding: 15px 12px;
+    font-weight: 500;
+    padding: 0 14px;
     text-align: left;
-    border-radius: var(--raio);
+    border-radius: var(--raio-g);
     cursor: pointer;
+    transition: color 0.12s ease, background 0.12s ease;
   }
 
   .nova-abrir:hover {
     color: var(--text);
-    background: var(--surface);
+    background: var(--hover);
   }
 
   .nova-form {
     display: grid;
     gap: 8px;
-    padding: 12px;
+    padding: 10px;
   }
 
   .nova-nota {
     margin: 0;
-    font-size: 11px;
-    line-height: 1.4;
-    color: var(--text-2);
+    font-size: var(--t-xs);
+    line-height: 1.45;
+    color: var(--text-3);
   }
 
   .nova-nota.ruim {
     color: var(--red);
   }
 
+  /* Barra de ação em lote, flutuando como a do Linear ao marcar issues. */
   .selecao {
     position: absolute;
-    bottom: 18px;
+    bottom: 16px;
     left: 50%;
     transform: translateX(-50%);
     z-index: 5;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     width: max-content;
     max-width: calc(100% - 32px);
     flex-wrap: wrap;
     justify-content: center;
-    padding: 7px 8px 7px 16px;
+    padding: 6px 6px 6px 14px;
     border: 1px solid var(--border-forte);
-    border-radius: 999px;
-    background: var(--surface);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+    border-radius: var(--raio-g);
+    background: var(--surface-3);
+    box-shadow: var(--sombra-2);
+  }
+
+  .mover {
+    display: inline-flex;
+    gap: 4px;
+    padding-right: 6px;
+    margin-right: 2px;
+    border-right: 1px solid var(--border-forte);
+  }
+
+  .mover select.campo {
+    max-width: 180px;
   }
 
   .selecao-contagem {
-    font-size: 12.5px;
-    font-weight: 550;
-    color: var(--text-2);
-    margin-right: 6px;
+    font-size: var(--t-md);
+    font-weight: 500;
+    color: var(--text);
+    margin-right: 8px;
     font-variant-numeric: tabular-nums;
-  }
-
-  .selecao .botao-perigo {
-    padding: 7px 14px;
-    font-size: 12.5px;
   }
 </style>

@@ -3,6 +3,7 @@
   import { app, carregarSaude } from "../lib/estado.svelte.js";
   import { tamanhoLegivel } from "../lib/formato.js";
   import ListaItem from "../componentes/ListaItem.svelte";
+  import CadastroInstaladores from "../componentes/CadastroInstaladores.svelte";
 
   let backups = $state(null);
   let erro = $state("");
@@ -90,6 +91,8 @@
       {/if}
     </p>
   </div>
+
+  <CadastroInstaladores />
 
   <div class="cartao cartao-largo bloco">
     <h2>Cópias de segurança</h2>
