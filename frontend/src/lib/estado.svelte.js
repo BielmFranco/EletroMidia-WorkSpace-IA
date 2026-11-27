@@ -5,21 +5,23 @@ import { api } from "./api.js";
 // variáveis soltas no topo do arquivo que esta reescrita veio desfazer.
 
 export const app = $state({
-  view: "dashboard",
+  view: "kanban",
   saude: null,
   conexao: "verificando",
   textoConexao: "Verificando…",
-  // A Agenda manda o usuário ao quadro já filtrado nesta busca. É o único
-  // caminho que atravessa telas, e por isso é o único que mora aqui.
+  // Os dois pedidos abaixo são os únicos caminhos que atravessam telas, e por
+  // isso são os únicos que moram aqui. A Agenda manda ao quadro já filtrado
+  // nesta busca.
   buscaPedida: null,
+  // O quadro manda o usuário à agenda já na semana da obra que ele acabou de
+  // salvar. Mesmo caminho da busca, no sentido contrário.
+  semanaPedida: null,
 });
 
 export const TITULOS = {
-  dashboard: "Dashboard",
   kanban: "Kanban",
   importacoes: "Importações",
-  analytics: "Analytics",
-  assistente: "Assistente",
+  consultor: "Consultor",
   agenda: "Agenda",
   lixeira: "Lixeira",
   configuracoes: "Configurações",
@@ -27,6 +29,12 @@ export const TITULOS = {
 
 export function irPara(view) {
   app.view = view;
+}
+
+/** Abre a agenda na semana deste dia ("aaaa-mm-dd"). */
+export function verNaAgenda(dia) {
+  app.semanaPedida = dia;
+  app.view = "agenda";
 }
 
 /** Leva ao quadro já procurando por este texto. */

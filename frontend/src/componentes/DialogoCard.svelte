@@ -1,12 +1,40 @@
 <script>
   import { api, postar, corrigir, apagar } from "../lib/api.js";
+  import { tick } from "svelte";
 
-  let { colunas, aoSalvar } = $props();
+  // `instaladores` é o cadastro (Configurações) mais os nomes que só existem
+  // nos cards. O instalador é ESCOLHIDO, não digitado: "Gleidson" e "gleidson"
+  // seriam duas linhas na agenda e a obra sumiria da linha certa.
+  // `empresas` continua sugestão de texto — a importação traz empresa nova.
+  let { colunas, aoSalvar, instaladores = [], empresas = [] } = $props();
+
+  // O valor atual do card entra na lista mesmo fora do cadastro, senão abrir
+  // o card mostraria "Sem instalador" e salvar apagaria o nome.
+  const opcoesInstalador = $derived(
+    form.installer && !instaladores.includes(form.installer)
+      ? [...instaladores, form.installer]
+      : instaladores,
+  );
+
+  // A coluna que recebe as obras com data de instalação, se houver. O
+  // diálogo avisa antes de salvar que o card vai andar para ela.
+  const colunaInstalacao = $derived(colunas.find((c) => c.instalacao) ?? null);
 
   let dialogo = $state(null);
   let edicao = $state(null); // null = criando; senão = id do ticket
   let erro = $state("");
   let armado = $state(false);
+
+  // "+ Adicionar instalador…" na própria lista: troca o select por um campo
+  // de texto. Ao salvar, o nome entra no cadastro (o mesmo de Configurações)
+  // e no card — a agenda ganha a linha dele na hora.
+  const NOVO = "__novo__";
+  let adicionando = $state(false);
+  let novoInstalador = $state("");
+  let campoNovo = $state(null);
+  // Fim do período que o card já tinha. A tela edita só o dia da instalação;
+  // uma obra de vários dias não pode encolher para um dia por causa disso.
+  let fimOriginal = $state(null);
 
   let form = $state({
     title: "",
@@ -17,16 +45,54 @@
     category: "",
   });
 
+  function zerarNovo() {
+    adicionando = false;
+    novoInstalador = "";
+  }
+
+  async function escolherInstalador(evento) {
+    if (evento.currentTarget.value !== NOVO) return;
+    form.installer = "";
+    adicionando = true;
+    await tick();
+    campoNovo?.focus();
+  }
+
+  /** O nome a gravar no card. Cadastra o instalador novo antes, se for o caso.
+   *
+   * Nome que já existe com outra caixa ("gleidson") usa o cadastrado: duas
+   * grafias seriam duas linhas na agenda e as obras se dividiriam. */
+  async function instaladorFinal() {
+    if (!adicionando) return form.installer.trim() || null;
+    const nome = novoInstalador.trim().replace(/\s+/g, " ");
+    if (!nome) throw new Error("Digite o nome do instalador ou volte para a lista.");
+    const igual = (n) => n.toLowerCase() === nome.toLowerCase();
+    const existente = instaladores.find(igual);
+    if (existente) return existente;
+    try {
+      return (await postar("/instaladores", { nome })).nome;
+    } catch (falha) {
+      // Cadastrado por outra tela enquanto este diálogo estava aberto.
+      const itens = (await api("/instaladores")).itens ?? [];
+      const achado = itens.find((i) => igual(i.nome));
+      if (achado) return achado.nome;
+      throw falha;
+    }
+  }
+
   export function abrirNovo() {
     edicao = null;
     erro = "";
     armado = false;
+    zerarNovo();
+    fimOriginal = null;
     form = {
       title: "",
       priority: "media",
       status_id: colunas[0]?.id ?? "",
       assignee: "",
-      due_date: "",
+      installer: "",
+      start_date: "",
       category: "",
     };
     dialogo.showModal();
@@ -36,15 +102,30 @@
     edicao = ticket.id;
     erro = "";
     armado = false;
+    zerarNovo();
+    fimOriginal = ticket.end_date ?? null;
     form = {
       title: ticket.title,
       priority: ticket.priority,
       status_id: ticket.status_id ?? "",
       assignee: ticket.assignee ?? "",
-      due_date: ticket.due_date ?? "",
+      installer: ticket.installer ?? "",
+      start_date: ticket.start_date ?? "",
       category: ticket.category ?? "",
     };
     dialogo.showModal();
+  }
+
+  /** O período a gravar a partir do dia da instalação escolhido.
+   *
+   * Vazio limpa as duas pontas. Com data, o fim antigo é mantido se ainda
+   * vier depois dela — senão o serviço passa a ser de um dia. As datas são
+   * "aaaa-mm-dd", então comparar o texto é comparar as datas. */
+  function periodo() {
+    const inicio = form.start_date || null;
+    if (!inicio) return { start_date: null, end_date: null };
+    const fim = fimOriginal && fimOriginal >= inicio ? fimOriginal : inicio;
+    return { start_date: inicio, end_date: fim };
   }
 
   async function salvar(evento) {
@@ -53,14 +134,19 @@
     if (!titulo) return; // o required do input já sinaliza
 
     try {
+      const instalador = await instaladorFinal();
       if (edicao === null) {
         // Criar: só manda os opcionais preenchidos.
         const corpo = { title: titulo, priority: form.priority };
         if (form.status_id) corpo.status_id = Number(form.status_id);
         if (form.assignee.trim()) corpo.assignee = form.assignee.trim();
-        if (form.due_date) corpo.due_date = form.due_date;
+        if (instalador) corpo.installer = instalador;
+        if (form.start_date) Object.assign(corpo, periodo());
         if (form.category.trim()) corpo.category = form.category.trim();
         await postar("/tickets", corpo);
+        dialogo.close();
+        aoSalvar({ titulo, ...periodo(), instalador });
+        return;
       } else {
         // Editar: manda os campos editáveis; vazio limpa o campo. A coluna
         // não entra aqui — ela muda pelo arrasto.
@@ -68,12 +154,15 @@
           title: titulo,
           priority: form.priority,
           assignee: form.assignee.trim() || null,
-          due_date: form.due_date || null,
+          installer: instalador,
+          ...periodo(),
           category: form.category.trim() || null,
         });
       }
       dialogo.close();
-      aoSalvar();
+      // Quem abriu o diálogo recebe o que foi gravado: com data, o quadro
+      // oferece ir direto à semana da obra na agenda.
+      aoSalvar({ titulo, ...periodo(), instalador });
     } catch (falha) {
       erro = `Não foi possível salvar: ${falha.message}`;
     }
@@ -130,21 +219,87 @@
       {/if}
     </div>
 
+    <!-- Empresa é o `assignee` do banco: a empresa de elevadores dona da
+         obra, a mesma regra da importação. Instalador é a pessoa que vai a
+         campo — é por ele que a agenda agrupa. -->
     <div class="par">
       <label>
-        Responsável
-        <input class="campo" type="text" maxlength="120" bind:value={form.assignee} />
+        Empresa de elevador
+        <input
+          class="campo"
+          type="text"
+          maxlength="160"
+          list="sugestoes-empresa"
+          bind:value={form.assignee}
+        />
+      </label>
+      {#if adicionando}
+        <label>
+          Novo instalador
+          <span class="novo">
+            <input
+              class="campo"
+              type="text"
+              maxlength="160"
+              placeholder="Nome do instalador ou da equipe"
+              bind:this={campoNovo}
+              bind:value={novoInstalador}
+            />
+            <button
+              class="botao botao-discreto botao-mini"
+              type="button"
+              title="Voltar para a lista"
+              onclick={zerarNovo}>Lista</button
+            >
+          </span>
+        </label>
+      {:else}
+        <label>
+          Instalador
+          <select class="campo" bind:value={form.installer} onchange={escolherInstalador}>
+            <option value="">Sem instalador</option>
+            {#each opcoesInstalador as nome (nome)}
+              <option value={nome}>{nome}</option>
+            {/each}
+            <option value={NOVO}>+ Adicionar instalador…</option>
+          </select>
+        </label>
+      {/if}
+    </div>
+
+    <div class="par">
+      <label>
+        Data de instalação
+        <input class="campo" type="date" bind:value={form.start_date} />
       </label>
       <label>
-        Prazo
-        <input class="campo" type="date" bind:value={form.due_date} />
+        Categoria
+        <input class="campo" type="text" maxlength="80" bind:value={form.category} />
       </label>
     </div>
 
-    <label>
-      Categoria
-      <input class="campo" type="text" maxlength="80" bind:value={form.category} />
-    </label>
+    <!-- Dito antes de salvar, não depois: com data, o card vai para a agenda
+         e anda para a coluna de instalação marcada. -->
+    {#if form.start_date}
+      <p class="form-nota">
+        Entra na agenda nesse dia{(adicionando ? novoInstalador : form.installer).trim()
+          ? `, na linha de ${(adicionando ? novoInstalador : form.installer).trim()}`
+          : ""}.
+        {#if colunaInstalacao}
+          Se estiver numa coluna anterior, vai para <strong>{colunaInstalacao.name}</strong>.
+        {/if}
+      </p>
+    {/if}
+
+    <datalist id="sugestoes-empresa">
+      {#each empresas as nome (nome)}<option value={nome}></option>{/each}
+    </datalist>
+    {#if adicionando && novoInstalador.trim()}
+      <p class="form-nota">
+        Ao salvar, <strong>{novoInstalador.trim()}</strong> entra na lista de
+        instaladores e ganha uma linha na agenda.
+      </p>
+    {/if}
 
     {#if erro}<p class="form-erro">{erro}</p>{/if}
 
@@ -173,20 +328,21 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    padding: 22px;
+    padding: 20px;
   }
 
   .form h3 {
     margin: 0 0 2px;
-    font-size: 15px;
+    font-size: var(--t-lg);
     font-weight: 600;
   }
 
   .form label {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    font-size: 12px;
+    gap: 6px;
+    font-size: var(--t-sm);
+    font-weight: 500;
     color: var(--text-2);
   }
 
@@ -194,6 +350,34 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 14px;
+  }
+
+  .form-nota {
+    margin: -4px 0 0;
+    font-size: var(--t-sm);
+    line-height: 1.5;
+    color: var(--text-3);
+  }
+
+  .form-nota strong {
+    color: var(--text-2);
+    font-weight: 500;
+  }
+
+  /* Item de grade não encolhe abaixo do conteúdo por padrão: sem isto, o
+     campo do instalador novo empurrava o botão "Lista" para fora do diálogo. */
+  .par > label {
+    min-width: 0;
+  }
+
+  .novo {
+    display: flex;
+    gap: 4px;
+  }
+
+  .novo .campo {
+    flex: 1;
+    min-width: 0;
   }
 
   .form-erro {
@@ -205,8 +389,10 @@
   .acoes {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin-top: 4px;
+    gap: 8px;
+    margin: 6px -20px -20px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
   }
 
   .espaco {

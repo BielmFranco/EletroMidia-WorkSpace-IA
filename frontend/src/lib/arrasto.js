@@ -23,3 +23,48 @@ export function indiceDestino(caixas, y, origem = -1) {
   if (origem !== -1 && origem < destino) destino -= 1;
   return destino;
 }
+
+// Rolagem automática durante o arrasto.
+//
+// O arrasto nativo do navegador não rola um contêiner com overflow: com o
+// quadro mais largo que a tela, o card ficava preso na borda e as colunas da
+// direita eram inalcançáveis sem soltar o card. A tela passa a rolar sozinha
+// quando o cursor entra numa faixa perto da borda.
+
+/** Largura da faixa, em pixels, a partir da borda, onde a rolagem começa. */
+export const ZONA_BORDA = 72;
+/** Velocidade máxima, em pixels por quadro (~60 por segundo). */
+export const VELOCIDADE_MAXIMA = 22;
+
+/**
+ * Quanto rolar neste quadro: negativo para trás, positivo para a frente,
+ * zero fora das faixas das bordas.
+ *
+ * Cresce conforme o cursor se aproxima da borda — começar devagar deixa o
+ * usuário mirar a coluna vizinha sem passar dela. Cursor já além da borda
+ * (fora da área visível) rola na velocidade máxima.
+ *
+ * @param {number} posicao  coordenada do cursor no eixo (x ou y).
+ * @param {number} inicio   borda inicial da área visível (left ou top).
+ * @param {number} fim      borda final (right ou bottom).
+ */
+export function velocidadeBorda(
+  posicao,
+  inicio,
+  fim,
+  zona = ZONA_BORDA,
+  maxima = VELOCIDADE_MAXIMA,
+) {
+  // Área menor que duas faixas: as faixas se cruzariam e a tela tremeria.
+  const faixa = Math.min(zona, (fim - inicio) / 3);
+  if (faixa <= 0) return 0;
+
+  const proximidade = (distancia) =>
+    Math.ceil(maxima * Math.min(1, (faixa - distancia) / faixa));
+
+  const ateInicio = posicao - inicio;
+  if (ateInicio < faixa) return -proximidade(Math.max(0, ateInicio));
+  const ateFim = fim - posicao;
+  if (ateFim < faixa) return proximidade(Math.max(0, ateFim));
+  return 0;
+}

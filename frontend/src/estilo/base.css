@@ -1,50 +1,186 @@
 /* AI Demand Manager — estilo global.
-   Só mora aqui o que é de todas as telas: os tokens, a estrutura e os
-   componentes compartilhados (botão, cartão, diálogo, prioridade). O estilo
-   de cada tela vive dentro do próprio componente, onde o Svelte o isola — o
-   CSS deixa de ser um arquivo de 2.200 linhas que ninguém sabe podar.
 
-   Toda cor é token. Nenhum componente escreve cor fixa, para que a troca de
-   identidade visual aconteça só aqui. */
+   Só mora aqui o que é de todas as telas: os tokens, a estrutura e os
+   componentes compartilhados (botão, campo, cartão, diálogo, selo). O estilo
+   de cada tela vive dentro do próprio componente, onde o Svelte o isola.
+
+   Direção: a das ferramentas de trabalho sérias — Linear, Vercel, Cursor.
+   Quase monocromático; a cor só aparece onde significa alguma coisa. Linha
+   fina em vez de caixa, raio pequeno, nenhum brilho. A marca Eletromidia vive
+   no laranja do símbolo, do foco, da seleção e da ação principal — e em mais
+   nenhum lugar. Laranja em tudo é laranja em nada.
+
+   Toda cor é token. Nenhum componente escreve cor fixa. */
 
 :root {
-  /* Marca Eletromidia */
+  color-scheme: dark;
+
+  /* ---- Marca ---- */
   --brand: #ff3b00;
-  --brand-ink: #ff7f52; /* laranja legível como texto sobre fundo escuro */
-  --brand-contrast: #fff1ec; /* texto sobre o laranja */
-  --brand-soft: rgba(255, 59, 0, 0.14);
+  --brand-forte: #ff5a26; /* hover do botão cheio */
+  --brand-ink: #ff7a45; /* laranja legível como TEXTO sobre o escuro */
+  --brand-contrast: #fff;
+  --brand-soft: rgba(255, 59, 0, 0.12);
+  --brand-linha: rgba(255, 59, 0, 0.4);
+  --foco: rgba(255, 106, 51, 0.85);
 
-  /* Superfícies */
-  --bg: #0b0b0d;
-  --surface: #141418;
-  --surface-2: #1c1c22;
-  --border: #2a2a32;
-  --border-forte: #3a3a45;
+  /* ---- Superfícies ----
+     A janela é --bg; o conteúdo é um painel recuado em --surface, como no
+     Linear. Dentro dele, um degrau de luz separa melhor que uma borda. */
+  --bg: #08090a;
+  --surface: #0f1012;
+  --surface-2: #151619;
+  --surface-3: #1c1d21;
+  --hover: rgba(255, 255, 255, 0.04);
+  --ativo: rgba(255, 255, 255, 0.07);
+  --border: rgba(255, 255, 255, 0.07);
+  --border-forte: rgba(255, 255, 255, 0.12);
+  --superficie-hover: #24252a; /* botão e bloco de obra sob o mouse */
+  --card-hover: #18191d; /* card do quadro sob o mouse */
+  --tinta: rgba(255, 255, 255, 0.03); /* preenchimento leve: campo, raia */
+  --tinta-forte: rgba(255, 255, 255, 0.05);
+  --rolagem: rgba(255, 255, 255, 0.09);
+  --rolagem-hover: rgba(255, 255, 255, 0.18);
+  --campo-hover: rgba(255, 255, 255, 0.18);
 
-  /* Texto */
-  --text: #f4f4f6;
-  --text-2: #a4a4b0;
-  --text-3: #6e6e7c;
+  /* ---- Texto ---- três níveis; um quarto vira cinza que ninguém lê. */
+  --text: #eeeef0;
+  --text-2: #9b9ca4;
+  --text-3: #868890; /* 4,5:1 sobre o cartão — o mínimo WCAG para texto */
 
-  /* Estados */
-  --green: #3fbf7f;
-  --amber: #f0b429;
-  --red: #ff4d4d;
+  /* ---- Estado (significado fixo: bem, atenção, falhou) ---- */
+  --green: #3ecf8e;
+  --amber: #f2b43c;
+  --red: #f2555a;
+  --red-soft: rgba(242, 85, 90, 0.12);
 
-  /* Prioridades */
+  /* ---- Prioridade ---- */
   --p-critica: #ff3b00;
-  --p-alta: #ff8a3d;
-  --p-media: #f0b429;
-  --p-baixa: #7c8798;
+  --p-alta: #f08a4b;
+  --p-media: #e4b84d;
+  --p-baixa: #7d8290;
 
-  --raio: 14px;
-  --raio-pequeno: 9px;
-  --sidebar: 240px;
-  --topbar: 64px;
+  /* ---- Gráfico ---- barra neutra; a cor fica para quando significar. */
+  --grafico: #d6d7db;
+  --grafico-trilho: rgba(255, 255, 255, 0.06);
 
-  --fonte: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system,
+  /* ---- Forma ---- */
+  --raio-g: 12px; /* painel, diálogo */
+  --raio: 8px; /* card, cartão */
+  --raio-pequeno: 6px; /* botão, campo, item */
+  --pill: 999px;
+
+  /* ---- Elevação ---- sombra só no que flutua. */
+  --sombra-1: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --sombra-2: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --sombra-3: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.06);
+
+  /* ---- Preferências do usuário (Central de Acessibilidade) ----
+     Os valores padrão moram aqui; lib/preferencias.svelte.js os troca no
+     <html> quando o usuário mexe nos controles. */
+  --zoom: 1;
+  --filtro: none;
+  --alfa-painel: 0.9;
+  /* Cartões sempre mais opacos que o painel em volta deles: a informação
+     importante não pode ficar tão transparente quanto o fundo. */
+  --fundo-cartao: color-mix(
+    in srgb,
+    var(--surface-2) calc((var(--alfa-painel) + 1) / 2 * 100%),
+    transparent
+  );
+
+  /* ---- Fundo da janela ---- os quatro brilhos da foto da marca. */
+  --fundo-brilho-1: rgba(255, 110, 30, 0.32);
+  --fundo-brilho-2: rgba(150, 62, 16, 0.24);
+  --fundo-brilho-3: rgba(40, 120, 150, 0.26);
+  --fundo-brilho-4: rgba(255, 150, 60, 0.1);
+
+  /* ---- Caderno ---- furo do fichário e a linha de margem. */
+  --furo: var(--bg);
+  --margem: rgba(255, 84, 40, 0.5);
+  --pauta: rgba(255, 255, 255, 0.045); /* as linhas da folha */
+  --folha-2: #141518; /* folhas de baixo da pilha */
+  --folha-3: #18191d;
+  --capa: rgba(255, 255, 255, 0.025);
+  --costura: rgba(255, 255, 255, 0.16);
+
+  /* ---- Estrutura ---- */
+  --sidebar: 236px;
+  --topbar: 48px;
+  --altura-controle: 30px;
+
+  /* ---- Tipografia ---- */
+  --fonte: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui,
     sans-serif;
-  --mono: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+  --mono: "Cascadia Mono", ui-monospace, "Consolas", monospace;
+  --t-xs: 11px;
+  --t-sm: 12px;
+  --t-md: 13px;
+  --t-lg: 15px;
+  --t-xl: 18px;
+  --t-2xl: 28px;
+}
+
+/* ---- Tema claro: papel ----
+   Fundo creme quente, folhas brancas, tinta escura. Os tokens são os mesmos;
+   só o valor muda, e é por isso que nenhum componente escreve cor fixa. Os
+   tons de estado e de laranja escurecem para manter contraste 4,5:1 sobre o
+   branco. */
+:root[data-tema="claro"] {
+  color-scheme: light;
+
+  --brand-ink: #c43200;
+  --brand-soft: rgba(255, 59, 0, 0.1);
+  --foco: rgba(214, 52, 0, 0.8);
+
+  --bg: #e9e5df;
+  --surface: #faf8f5;
+  --surface-2: #ffffff;
+  --surface-3: #f1eee9;
+  --hover: rgba(0, 0, 0, 0.04);
+  --ativo: rgba(0, 0, 0, 0.07);
+  --border: rgba(0, 0, 0, 0.08);
+  --border-forte: rgba(0, 0, 0, 0.14);
+  --superficie-hover: #e7e3dd;
+  --card-hover: #fbfaf8;
+  --tinta: rgba(0, 0, 0, 0.025);
+  --tinta-forte: rgba(0, 0, 0, 0.045);
+  --rolagem: rgba(0, 0, 0, 0.16);
+  --rolagem-hover: rgba(0, 0, 0, 0.28);
+  --campo-hover: rgba(0, 0, 0, 0.24);
+
+  --text: #1c1c21;
+  --text-2: #55565e;
+  --text-3: #696a72;
+
+  --green: #12804f;
+  --amber: #a15c00;
+  --red: #cf2a31;
+  --red-soft: rgba(207, 42, 49, 0.1);
+
+  --p-alta: #c85f1c;
+  --p-media: #a87800;
+  --p-baixa: #6d7280;
+
+  --grafico: #3a3b42;
+  --grafico-trilho: rgba(0, 0, 0, 0.07);
+
+  --sombra-1: 0 1px 2px rgba(60, 40, 20, 0.08);
+  --sombra-2: 0 8px 24px rgba(60, 40, 20, 0.12);
+  --sombra-3: 0 24px 64px rgba(60, 40, 20, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.06);
+
+  --furo: var(--bg);
+  --margem: rgba(226, 64, 40, 0.55);
+  --pauta: rgba(70, 130, 200, 0.17);
+  --folha-2: #f5f2ed;
+  --folha-3: #ece8e1;
+  --capa: rgba(120, 80, 40, 0.05);
+  --costura: rgba(90, 60, 30, 0.25);
+
+  --fundo-brilho-1: rgba(255, 128, 50, 0.3);
+  --fundo-brilho-2: rgba(230, 150, 90, 0.16);
+  --fundo-brilho-3: rgba(70, 160, 190, 0.2);
+  --fundo-brilho-4: rgba(255, 170, 90, 0.12);
 }
 
 * {
@@ -56,40 +192,248 @@ body {
   height: 100%;
 }
 
+/* Brilho da Central de Acessibilidade. No <html> para valer também para os
+   diálogos, que ficam na camada de cima. Não mexe no brilho do monitor: é só
+   a imagem que o app desenha. */
+html {
+  filter: var(--filtro);
+}
+
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
   font-family: var(--fonte);
-  font-size: 14px;
+  font-size: var(--t-md);
   line-height: 1.5;
+  letter-spacing: -0.005em;
+  font-feature-settings: "cv01", "ss03";
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+/* A barra de rolagem padrão do WebView2 é um bloco cinza claro no meio do
+   tema escuro. Só o Chromium lê estes seletores — e ele é o motor da janela. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--rolagem);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--pill);
+}
+
+/* O canto entre as duas barras de rolagem vinha branco, o padrão do
+   Windows — era o "canto dobrado" que aparecia no pé da janela. */
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--rolagem-hover);
+  background-clip: content-box;
+}
+
+::selection {
+  background: rgba(255, 59, 0, 0.28);
+}
+
+:focus-visible {
+  outline: 2px solid var(--foco);
+  outline-offset: 2px;
+}
+
+/* Texto que o leitor de tela lê e a tela não mostra. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
 
 /* ---------- Estrutura ---------- */
 
+/* A lateral fica no fundo da janela; o conteúdo é um painel recuado, com
+   borda fina e canto arredondado. É o desenho do Linear e do Cursor, e é o
+   que faz o app parecer uma ferramenta em vez de uma página. */
+/* O fundo da janela é a atmosfera da marca, tirada da foto da Eletromidia:
+   escuro, com um brilho âmbar desfocado embaixo à direita, um tom marrom no
+   meio e um reflexo azul-petróleo no alto à esquerda — luz de cidade vista
+   por uma lente fora de foco. Só gradientes: nada de imagem para baixar.
+
+   O grão é uma textura SVG em data URI (a CSP permite `data:` em imagem),
+   bem fraca: tira o aspecto liso de "degradê de computador".
+
+   O tamanho da fonte da Central de Acessibilidade é um `zoom` aqui: escala
+   texto, ícone e espaçamento juntos, e por isso nada sobrepõe nem corta. A
+   altura compensa o zoom, para a janela continuar cabendo na tela. */
 .app {
   display: grid;
   grid-template-columns: var(--sidebar) 1fr;
-  height: 100vh;
+  height: calc(100vh / var(--zoom));
+  zoom: var(--zoom);
   overflow: hidden;
+  position: relative;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
+    radial-gradient(55% 60% at 92% 96%, var(--fundo-brilho-1), transparent 72%),
+    radial-gradient(38% 42% at 64% 70%, var(--fundo-brilho-2), transparent 70%),
+    radial-gradient(30% 50% at 2% 14%, var(--fundo-brilho-3), transparent 70%),
+    radial-gradient(26% 30% at 18% 92%, var(--fundo-brilho-4), transparent 70%),
+    var(--bg);
 }
 
+/* As folhas de baixo da pilha: duas bordas que aparecem por trás da página,
+   à direita e embaixo, e pelo canto dobrado. É o que dá espessura de caderno. */
+.app::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--sidebar) + 4px);
+  top: 12px;
+  right: 4px;
+  bottom: 4px;
+  z-index: 0;
+  border-radius: var(--raio-g);
+  background: var(--folha-2);
+  border: 1px solid var(--border);
+  box-shadow:
+    3px 3px 0 -1px var(--folha-3),
+    3px 3px 0 0 var(--border),
+    var(--sombra-2);
+  pointer-events: none;
+}
+
+/* Os aros do fichário: atravessam a borda entre a lateral e o painel, um
+   por furo. Cinza metálico neutro, que funciona nos dois temas. */
+.app::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--sidebar) - 12px);
+  /* Mesma origem dos furos da folha (8px de margem do painel + 6px): cada
+     aro passa por um furo, de cima a baixo. */
+  top: 14px;
+  bottom: 22px;
+  width: 26px;
+  pointer-events: none;
+  z-index: 2;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='34'%3E%3ClinearGradient id='m' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23f2f2f4'/%3E%3Cstop offset='.5' stop-color='%23a7a8ae'/%3E%3Cstop offset='1' stop-color='%23585960'/%3E%3C/linearGradient%3E%3Crect x='1.5' y='12.5' width='23' height='9' rx='4.5' fill='none' stroke='url(%23m)' stroke-width='2.6'/%3E%3C/svg%3E")
+    0 0 / 26px 34px repeat-y;
+  opacity: 0.85;
+}
+
+/* A lateral é a capa do caderno: um tom acima do fundo e uma costura
+   tracejada em volta, por dentro da borda. */
 .sidebar {
+  position: relative;
+  z-index: 1; /* contexto próprio: a capa (::before) fica atrás dos itens */
   display: flex;
   flex-direction: column;
-  gap: 28px;
-  padding: 22px 16px 16px;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
+  gap: 14px;
+  /* À direita, espaço para os aros do fichário: os itens terminam antes. */
+  padding: 14px 24px 14px 14px;
   min-width: 0;
 }
 
+.sidebar::before {
+  content: "";
+  position: absolute;
+  inset: 8px 10px 8px 8px;
+  border-radius: 14px;
+  background: var(--capa);
+  border: 1.5px dashed var(--costura);
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* O painel é a folha do caderno: vidro sobre o fundo (a opacidade é da
+   Central de Acessibilidade), furos de fichário na borda esquerda, uma linha
+   de margem e o canto de baixo dobrado.
+
+   O canto é recortado por uma máscara, e não pintado da cor do fundo: o fundo
+   é um degradê, e um triângulo de cor chapada apareceria. */
 .conteudo {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
+  margin: 8px 8px 8px 0;
+  background: color-mix(in srgb, var(--surface) calc(var(--alfa-painel) * 100%), transparent);
+  backdrop-filter: blur(28px) saturate(1.15);
+  border: 1px solid var(--border);
+  border-radius: var(--raio-g);
+  box-shadow: var(--sombra-2);
+  -webkit-mask: linear-gradient(315deg, transparent 13px, #000 13.5px);
+  mask: linear-gradient(315deg, transparent 13px, #000 13.5px);
+}
+
+/* Furos do fichário e a linha de margem, fixos enquanto a folha rola. */
+.conteudo::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 0;
+  bottom: 0;
+  width: 34px;
+  pointer-events: none;
+  z-index: 1;
+  /* Margem dupla, de cima a baixo, como a do caderno escolar. Os furos
+     vão da folha inteira, alinhados com os aros. */
+  background:
+    linear-gradient(var(--margem), var(--margem)) 27px 0 / 1.5px 100% no-repeat,
+    linear-gradient(var(--margem), var(--margem)) 31px 0 / 1px 100% no-repeat,
+    radial-gradient(
+        circle at 6px 17px,
+        var(--furo) 0 4px,
+        var(--border-forte) 4.5px,
+        transparent 5.5px
+      )
+      0 6px / 12px 34px repeat-y;
+}
+
+/* A dobra do canto: a metade de cima do quadrado recortado, como a ponta
+   de uma página virada. */
+.conteudo::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 19px;
+  height: 19px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(315deg, transparent 50%, var(--surface-3) 50%);
+  border-top-left-radius: 4px;
+  filter: drop-shadow(-1px -1px 2px rgba(0, 0, 0, 0.25));
 }
 
 .topbar {
@@ -98,36 +442,35 @@ body {
   justify-content: space-between;
   gap: 16px;
   height: var(--topbar);
-  padding: 0 28px;
-  background: var(--brand);
+  padding: 0 16px 0 50px;
   flex: none;
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+  border-bottom: 1px solid var(--border);
 }
 
-.topbar h1 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  color: var(--brand-contrast);
-}
-
-.topbar .estado {
-  color: #fff;
-  background: rgba(0, 0, 0, 0.2);
-  padding: 5px 12px;
-  border-radius: 999px;
-  font-weight: 550;
-}
-
-.topbar .estado[data-estado="erro"] .estado-texto {
-  color: #fff;
-}
-
+/* O conteúdo começa depois da linha de margem, como no caderno. Cada tela
+   entra virando a folha: gira de leve a partir da borda do fichário. */
+/* A pauta é o fundo da área que rola, com `local`: as linhas andam junto
+   com o conteúdo, como papel. Os cartões são opacos por cima dela, então a
+   leitura dos dados não muda. */
 .view {
   flex: 1;
   overflow-y: auto;
-  padding: 32px;
+  padding: 20px 24px 28px 50px;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 27px,
+    var(--pauta) 27px 28px
+  );
+  background-attachment: local;
+  transform-origin: left center;
+  animation: folha 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes folha {
+  from {
+    opacity: 0;
+    transform: perspective(1600px) rotateY(-6deg) translateX(-8px);
+  }
 }
 
 /* ---------- Estado da conexão ---------- */
@@ -135,14 +478,14 @@ body {
 .estado {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-2);
+  gap: 7px;
+  font-size: var(--t-sm);
+  color: var(--text-3);
 }
 
 .ponto {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--text-3);
   flex: none;
@@ -163,38 +506,38 @@ body {
 /* ---------- Blocos de conteúdo ---------- */
 
 .vazio {
-  max-width: 520px;
-  margin: 56px auto 0;
+  max-width: 440px;
+  margin: 72px auto 0;
   text-align: center;
 }
 
 .vazio h2 {
-  margin: 0 0 10px;
-  font-size: 17px;
+  margin: 0 0 8px;
+  font-size: var(--t-lg);
   font-weight: 600;
 }
 
 .vazio p {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   color: var(--text-2);
 }
 
 .nota {
-  font-size: 12px;
+  font-size: var(--t-sm);
   color: var(--text-3);
 }
 
 .cartao {
-  background: var(--surface);
+  background: var(--fundo-cartao);
   border: 1px solid var(--border);
-  border-radius: var(--raio);
-  padding: 24px;
+  border-radius: var(--raio-g);
+  padding: 20px;
   max-width: 620px;
 }
 
 .cartao h2 {
-  margin: 0 0 18px;
-  font-size: 16px;
+  margin: 0 0 14px;
+  font-size: var(--t-md);
   font-weight: 600;
 }
 
@@ -210,7 +553,7 @@ body {
 }
 
 .propriedades dt {
-  color: var(--text-2);
+  color: var(--text-3);
 }
 
 .propriedades dd {
@@ -221,65 +564,68 @@ body {
 /* ---------- Mensagens ---------- */
 
 .erro {
-  margin-top: 14px;
+  margin-top: 12px;
   color: var(--red);
-  font-size: 13px;
+  font-size: var(--t-sm);
 }
 
 .sucesso {
-  margin-top: 18px;
+  margin-top: 16px;
   color: var(--green);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 /* ---------- Botões ---------- */
 
 .botao {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--altura-controle);
   border: 1px solid var(--border-forte);
-  background: var(--surface-2);
+  background: var(--surface-3);
   color: var(--text);
   font: inherit;
-  font-weight: 550;
-  padding: 9px 16px;
+  font-size: var(--t-md);
+  font-weight: 500;
+  padding: 0 12px;
   border-radius: var(--raio-pequeno);
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease,
+    opacity 0.12s ease;
 }
 
 .botao:hover {
-  background: var(--border);
-}
-
-.botao:focus-visible {
-  outline: 2px solid var(--brand-ink);
-  outline-offset: 1px;
+  background: var(--superficie-hover);
 }
 
 .botao:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
+/* Laranja chapado, sem brilho. É a única peça cheia de cor na tela. */
 .botao-primario {
   background: var(--brand);
-  border-color: var(--brand);
+  border-color: transparent;
   color: var(--brand-contrast);
 }
 
 .botao-primario:hover {
-  background: var(--brand-ink);
-  border-color: var(--brand-ink);
+  background: var(--brand-forte);
 }
 
 .botao-perigo {
-  border-color: var(--red);
+  border-color: rgba(242, 85, 90, 0.35);
   color: var(--red);
   background: transparent;
 }
 
 .botao-perigo:hover {
-  background: rgba(255, 77, 77, 0.12);
+  background: var(--red-soft);
 }
 
 /* Segundo estado: confirmação, já preenchido de vermelho. */
@@ -294,85 +640,204 @@ body {
   border-color: transparent;
   background: transparent;
   color: var(--text-2);
-  padding: 7px 12px;
-  font-size: 12.5px;
+  padding: 0 10px;
 }
 
 .botao-discreto:hover {
-  background: var(--surface-2);
+  background: var(--hover);
   color: var(--text);
 }
 
-.botao-ativo {
-  border-color: var(--brand);
-  color: var(--brand-ink);
-  background: var(--brand-soft);
+.botao-ativo,
+.botao-ativo:hover {
+  background: var(--ativo);
+  border-color: var(--border-forte);
+  color: var(--text);
 }
 
 .botao-mini {
   flex: none;
-  padding: 6px 10px;
-  font-size: 12px;
+  height: 26px;
+  padding: 0 9px;
+  font-size: var(--t-sm);
 }
 
-/* ---------- Prioridade ---------- */
+/* ---------- Selos ---------- */
 
+/* Prioridade escrita: fundo da cor bem diluído, texto na cor. Diz o mesmo que
+   a etiqueta cheia de antes, com um décimo do barulho. */
 .prio {
-  font-size: 10px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  padding: 2px 7px;
-  border-radius: 999px;
-  color: var(--bg);
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  font-size: var(--t-xs);
+  font-weight: 550;
+  padding: 0 7px;
+  border-radius: var(--raio-pequeno);
+  white-space: nowrap;
+  color: var(--cor-prio, var(--text-2));
+  background: color-mix(in srgb, var(--cor-prio, var(--text-3)) 15%, transparent);
 }
 
 .prio-critica {
-  background: var(--p-critica);
+  --cor-prio: var(--p-critica);
 }
 .prio-alta {
-  background: var(--p-alta);
+  --cor-prio: var(--p-alta);
 }
 .prio-media {
-  background: var(--p-media);
+  --cor-prio: var(--p-media);
 }
 .prio-baixa {
-  background: var(--p-baixa);
+  --cor-prio: var(--p-baixa);
+}
+
+/* Etiqueta neutra de contagem ou categoria. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--text-2);
+  border: 1px solid var(--border-forte);
+  border-radius: var(--pill);
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Tecla de atalho, como o Linear e o Cursor mostram ao lado das ações. */
+.tecla {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  font-family: var(--fonte);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-3);
+  border: 1px solid var(--border-forte);
+  border-radius: 4px;
+  background: var(--surface-2);
+  letter-spacing: 0;
 }
 
 /* ---------- Campos ---------- */
 
 .campo {
   appearance: none;
-  background: var(--surface-2);
+  height: var(--altura-controle);
+  background: var(--tinta);
   color: var(--text);
   border: 1px solid var(--border-forte);
   border-radius: var(--raio-pequeno);
-  padding: 9px 10px;
+  padding: 0 10px;
   font: inherit;
+  font-size: var(--t-md);
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+textarea.campo {
+  height: auto;
+  padding: 8px 10px;
+}
+
+.campo::placeholder {
+  color: var(--text-3);
+}
+
+.campo:hover {
+  border-color: var(--campo-hover);
 }
 
 .campo:focus-visible {
-  outline: 2px solid var(--brand-ink);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--brand-linha);
+  background: var(--tinta-forte);
+  box-shadow: 0 0 0 3px var(--brand-soft);
 }
 
-/* O seletor de data do WebView2 só fica escuro com este hint. */
+/* O seletor de data do WebView2 segue o tema: escuro no escuro, claro no
+   claro (o color-scheme do :root). */
 input[type="date"].campo {
-  color-scheme: dark;
+  color-scheme: inherit;
+}
+
+select.campo {
+  cursor: pointer;
+  padding-right: 28px;
+  /* Seta desenhada em CSS: a nativa do Windows destoa do resto. O gradiente
+     é só a seta, não fundo — e não sai da máquina. */
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-3) 50%),
+    linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 50%, calc(100% - 10px) 50%;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+
+select.campo option {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* O seletor de arquivo nativo é um botão cinza de sistema, do tamanho e da
+   fonte do Windows. Aqui ele ganha a cara dos outros botões. */
+input[type="file"] {
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--t-md);
+}
+
+input[type="file"]::file-selector-button {
+  appearance: none;
+  height: var(--altura-controle);
+  margin-right: 12px;
+  border: 1px solid var(--border-forte);
+  background: var(--surface-3);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--t-md);
+  font-weight: 500;
+  padding: 0 12px;
+  border-radius: var(--raio-pequeno);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+input[type="file"]::file-selector-button:hover {
+  background: var(--superficie-hover);
 }
 
 /* ---------- Diálogo ---------- */
 
+/* O diálogo vive na camada de cima da página, fora do .app: o zoom do tamanho
+   da fonte não chega até ele sozinho e precisa ser aplicado aqui. A largura
+   em vw divide pelo zoom para não passar da tela numa janela pequena. */
 .dialogo {
-  border: 1px solid var(--border-forte);
-  border-radius: var(--raio);
-  background: var(--surface);
+  zoom: var(--zoom);
+  border: 0;
+  border-radius: var(--raio-g);
+  background: var(--surface-2);
   color: var(--text);
   padding: 0;
-  width: min(460px, 92vw);
+  width: min(460px, 92vw / var(--zoom));
+  box-shadow: var(--sombra-3);
 }
 
 .dialogo::backdrop {
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(0, 0, 0, 0.6);
+}
+
+/* Entrada curta: sobe 4px e acende, em 160ms. Sem JavaScript. */
+.dialogo[open] {
+  animation: dialogo-entra 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes dialogo-entra {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
 }

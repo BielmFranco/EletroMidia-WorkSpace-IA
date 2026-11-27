@@ -9,7 +9,7 @@
   // planilha: a pergunta real ("quem está onde nesta semana?") agora se
   // responde olhando.
   import { api, postar, consulta } from "../lib/api.js";
-  import { verNoQuadro } from "../lib/estado.svelte.js";
+  import { app, verNoQuadro } from "../lib/estado.svelte.js";
   import { ROTULO_PRIO, rotuloDia, diaDoMes, mesCurto, isoHoje, somarDias } from "../lib/formato.js";
 
   let semanaDe = $state(null); // segunda-feira da semana mostrada
@@ -164,6 +164,13 @@
     ].filter(([, valor]) => valor);
   });
 
+  // Veio do quadro com uma obra recém-salva: abre na semana dela. O backend
+  // encosta qualquer dia na segunda-feira da semana.
+  if (app.semanaPedida) {
+    semanaDe = app.semanaPedida;
+    app.semanaPedida = null;
+  }
+
   carregarListas();
   conferirDatas();
   carregarSemana();
@@ -285,8 +292,8 @@
 
         {#each dados.dias as dia (dia.data)}
           <div class="dia" class:fds={dia.fim_de_semana} class:hoje={dia.hoje}>
-            <span class="dia-nome">{rotuloDia(dia.data).split(" ")[0]}</span>
             <strong class="dia-numero">{String(diaDoMes(dia.data)).padStart(2, "0")}</strong>
+            <span class="dia-nome">{rotuloDia(dia.data).split(" ")[0]}</span>
             {#if dia.dia_de_envio}
               <!-- A regra da operação é mandar a agenda na quinta. Marcar o dia
                    é o que o sistema pode fazer com honestidade: ele não envia
@@ -308,7 +315,14 @@
         {#each dados.linhas as linha (linha.nome)}
           <div class="pessoa" class:pessoa-alerta={linha.sem_responsavel}>
             <span class="pessoa-nome" title={linha.nome}>{linha.nome}</span>
-            <span class="pessoa-carga">{linha.obras} obra(s) · {linha.dias_com_obra} dia(s)</span>
+            <span class="pessoa-carga">
+              {linha.obras} obra(s)
+              {#if linha.dias_disponiveis != null}
+                · <span class="pessoa-livre">{linha.dias_disponiveis} dia(s) disponível(is)</span>
+              {:else}
+                · {linha.dias_com_obra} dia(s)
+              {/if}
+            </span>
           </div>
 
           {#each linha.celulas as celula (celula.data)}
@@ -338,6 +352,28 @@
             </div>
           {/each}
         {/each}
+
+        <!-- Quem está disponível em cada dia: instalador cadastrado sem obra
+             registrada naquele dia. É a pergunta de quem vai marcar uma
+             instalação — "quem tem a quinta livre?" — respondida sem varrer
+             a grade linha por linha. -->
+        {#if agrupar === "instalador" && dados.linhas.some((l) => l.dias_disponiveis != null)}
+          <div class="pessoa disponiveis-rotulo">
+            <span class="pessoa-nome">Disponíveis</span>
+            <span class="pessoa-carga">sem obra registrada no dia</span>
+          </div>
+          {#each dados.dias as dia (dia.data)}
+            <div class="celula disponiveis" class:fds={dia.fim_de_semana}>
+              {#if dia.disponiveis.length}
+                {#each dia.disponiveis as nome (nome)}
+                  <span class="livre" title="{nome}: sem obra registrada neste dia">{nome}</span>
+                {/each}
+              {:else}
+                <span class="ninguem">ninguém</span>
+              {/if}
+            </div>
+          {/each}
+        {/if}
       </div>
     {/if}
   </div>
@@ -412,10 +448,16 @@
     min-height: 0;
   }
 
+  /* Faixa de indicadores, a mesma peça do Consultor: um contorno só,
+     divisões finas. Número normal é branco; número que pede ação ganha a cor
+     do que ele é (laranja = sem dono, âmbar = atenção). */
   .visao {
     display: flex;
-    gap: 10px;
     flex-wrap: wrap;
+    border: 1px solid var(--border);
+    border-radius: var(--raio-g);
+    background: var(--fundo-cartao);
+    overflow: hidden;
   }
 
   .tile {
@@ -423,29 +465,33 @@
     min-width: 140px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 13px 15px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--raio);
+    gap: 6px;
+    padding: 16px 18px;
+  }
+
+  .tile + .tile {
+    border-left: 1px solid var(--border);
   }
 
   .tile-valor {
-    font-size: 21px;
-    font-weight: 650;
-    line-height: 1.15;
-    letter-spacing: -0.01em;
+    order: 2;
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.03em;
     font-variant-numeric: tabular-nums;
   }
 
   .tile-rotulo {
-    font-size: 11.5px;
+    order: 1;
+    font-size: var(--t-md);
     color: var(--text-2);
   }
 
-  .tile-alerta {
-    border-color: var(--brand);
-    background: var(--brand-soft);
+  /* Os rótulos são frases montadas ("obras na semana"); no topo do
+     indicador eles leem como título, com a primeira letra maiúscula. */
+  .tile-rotulo::first-letter {
+    text-transform: uppercase;
   }
 
   .tile-alerta .tile-valor {
@@ -468,36 +514,53 @@
   .controles {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
   }
 
+  /* Nome de empresa comprido esticava o select e empurrava o resto da barra
+     para fora da tela. */
+  .controles select.campo {
+    max-width: 190px;
+    color: var(--text-2);
+  }
+
   .periodo {
-    font-size: 15px;
+    font-size: var(--t-lg);
     font-weight: 600;
-    min-width: 150px;
+    letter-spacing: -0.015em;
+    min-width: 140px;
     text-align: center;
     font-variant-numeric: tabular-nums;
   }
 
   .navegacao .botao-discreto {
-    padding: 6px 11px;
+    min-width: 30px;
+    padding: 0 8px;
   }
 
-  /* Alternador instalador/empresa: dois botões colados, um pressionado. */
+  /* Controle segmentado, como o do Linear: trilho escuro, opção ativa um
+     degrau acima. */
   .alternador {
     display: flex;
     gap: 2px;
     padding: 2px;
-    background: var(--surface);
+    background: var(--tinta);
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--raio-pequeno);
   }
 
   .alternador .botao {
-    border-radius: 999px;
-    padding: 6px 13px;
-    font-size: 12.5px;
+    height: 24px;
+    border-radius: 4px;
+    padding: 0 10px;
+    font-size: var(--t-sm);
+  }
+
+  .alternador :global(.botao-ativo) {
+    background: var(--surface-3);
+    border-color: var(--border);
+    box-shadow: var(--sombra-1);
   }
 
   .aviso {
@@ -505,12 +568,11 @@
     align-items: center;
     gap: 12px;
     flex-wrap: wrap;
-    padding: 10px 14px;
-    border: 1px solid var(--border-forte);
-    border-left: 3px solid var(--amber);
-    border-radius: var(--raio-pequeno);
-    background: var(--surface);
-    font-size: 12.5px;
+    padding: 8px 8px 8px 14px;
+    border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent);
+    border-radius: var(--raio);
+    background: color-mix(in srgb, var(--amber) 7%, transparent);
+    font-size: var(--t-md);
     color: var(--text-2);
   }
 
@@ -521,13 +583,13 @@
     min-height: 0;
     overflow: auto;
     border: 1px solid var(--border);
-    border-radius: var(--raio);
+    border-radius: var(--raio-g);
     background: var(--surface);
   }
 
   .grade {
     display: grid;
-    grid-template-columns: 172px repeat(var(--colunas, 7), minmax(150px, 1fr));
+    grid-template-columns: 180px repeat(var(--colunas, 7), minmax(150px, 1fr));
     min-width: min-content;
   }
 
@@ -537,76 +599,90 @@
     top: 0;
     z-index: 2;
     background: var(--surface);
-    border-bottom: 1px solid var(--border-forte);
-    padding: 11px 13px;
+    border-bottom: 1px solid var(--border);
   }
 
   .canto {
     left: 0;
     z-index: 3;
     border-right: 1px solid var(--border);
-    font-size: 11px;
-    font-weight: 650;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    padding: 12px 14px;
+    font-size: var(--t-sm);
+    font-weight: 500;
     color: var(--text-3);
     display: flex;
     align-items: flex-end;
   }
 
+  /* Cabeçalho de dia como num calendário: nome do dia miúdo, número grande,
+     carga embaixo. */
   .dia {
     display: flex;
-    align-items: baseline;
-    gap: 7px;
-    flex-wrap: wrap;
-  }
-
-  .dia-nome {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--text-3);
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 10px 10px;
   }
 
   .dia-numero {
-    font-size: 18px;
-    font-weight: 650;
-    letter-spacing: -0.01em;
+    order: 2;
+    display: grid;
+    place-items: center;
+    min-width: 30px;
+    height: 30px;
+    padding: 0 4px;
+    font-size: var(--t-xl);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    border-radius: var(--pill);
     font-variant-numeric: tabular-nums;
   }
 
+  .dia-nome {
+    order: 1;
+    font-size: var(--t-sm);
+    color: var(--text-3);
+    text-transform: capitalize;
+  }
+
+  .dia-envio {
+    order: 3;
+  }
+
   .dia-carga {
-    width: 100%;
-    font-size: 11px;
-    color: var(--text-2);
+    order: 4;
+    font-size: var(--t-xs);
+    color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
 
   .dia.fds {
-    background: var(--bg);
+    background: color-mix(in srgb, var(--bg) 60%, var(--surface));
   }
 
   .dia.fds .dia-numero {
     color: var(--text-3);
   }
 
+  /* Hoje: o número dentro de um círculo laranja cheio, como no calendário do
+     Google e no do Linear. Uma cor só, num lugar só — a âncora do olho. */
   .dia.hoje .dia-numero {
-    color: var(--brand-ink);
+    color: var(--brand-contrast);
+    background: var(--brand);
   }
 
-  .dia.hoje {
-    box-shadow: inset 0 -2px 0 var(--brand);
+  .dia.hoje .dia-nome {
+    color: var(--text);
   }
 
   .dia-envio {
-    font-size: 9px;
-    font-weight: 650;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-size: var(--t-xs);
+    font-weight: 500;
     color: var(--brand-ink);
-    border: 1px solid var(--brand);
-    border-radius: 999px;
-    padding: 1px 6px;
+    border: 1px solid var(--brand-linha);
+    border-radius: var(--pill);
+    padding: 0 7px;
+    line-height: 18px;
   }
 
   .pessoa {
@@ -615,24 +691,24 @@
     z-index: 1;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
     justify-content: center;
-    padding: 11px 13px;
+    padding: 10px 14px;
     background: var(--surface);
     border-right: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
   }
 
   .pessoa-nome {
-    font-size: 12.5px;
-    font-weight: 600;
+    font-size: var(--t-md);
+    font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .pessoa-carga {
-    font-size: 11px;
+    font-size: var(--t-xs);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
@@ -646,31 +722,30 @@
   .celula {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    padding: 8px;
+    gap: 4px;
+    padding: 6px;
     border-bottom: 1px solid var(--border);
     border-left: 1px solid var(--border);
-    min-height: 62px;
+    min-height: 60px;
   }
 
+  /* Dia sem obra: hachura bem fraca. Diz "nada registrado", não "livre". */
   .celula-vazia {
-    background: linear-gradient(
+    background-image: repeating-linear-gradient(
       135deg,
-      transparent 46%,
-      var(--border) 46%,
-      var(--border) 48%,
-      transparent 48%
+      transparent 0 6px,
+      var(--tinta) 6px 7px
     );
-    background-size: 7px 7px;
-    opacity: 0.55;
   }
 
   /* Duas obras no mesmo dia para a mesma pessoa. Não é erro do sistema, mas é
      a primeira coisa que quem monta a agenda precisa enxergar. */
   .celula-conflito {
-    background: rgba(240, 180, 41, 0.07);
+    background: color-mix(in srgb, var(--amber) 6%, transparent);
   }
 
+  /* Bloco de evento de calendário: fundo um degrau acima, filete de cor à
+     esquerda. A cor é a marca; o bloco não é laranja inteiro. */
   .obra {
     appearance: none;
     display: flex;
@@ -679,34 +754,35 @@
     width: 100%;
     text-align: left;
     font: inherit;
-    padding: 7px 9px;
-    border: 1px solid var(--border-forte);
-    border-left: 3px solid var(--brand);
+    padding: 7px 9px 7px 10px;
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--brand);
     border-radius: var(--raio-pequeno);
-    background: var(--surface-2);
+    background: var(--surface-3);
     color: var(--text);
     cursor: pointer;
-    transition: border-color 0.12s ease, transform 0.12s ease;
+    transition: border-color 0.12s ease, background 0.12s ease;
   }
 
   .obra:hover {
-    border-color: var(--brand);
-    transform: translateY(-1px);
+    background: var(--superficie-hover);
+    border-color: var(--border-forte);
+    border-left-color: var(--brand);
   }
 
-  .obra:focus-visible {
-    outline: 2px solid var(--brand-ink);
-    outline-offset: 1px;
-  }
-
-  .obra-conflito {
+  .obra-conflito,
+  .obra-conflito:hover {
     border-left-color: var(--amber);
   }
 
+  .obra-conflito .obra-tipo {
+    color: var(--amber);
+  }
+
   .obra-titulo {
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1.3;
+    font-size: var(--t-sm);
+    font-weight: 500;
+    line-height: 1.35;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;
@@ -716,43 +792,96 @@
 
   .obra-tipo {
     align-self: flex-start;
-    font-size: 9px;
-    font-weight: 650;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    font-size: 10.5px;
+    font-weight: 500;
     color: var(--brand-ink);
-    background: var(--brand-soft);
-    border-radius: 999px;
-    padding: 1px 7px;
   }
 
   .obra-meta {
-    font-size: 10.5px;
+    font-size: var(--t-xs);
+    color: var(--text-3);
+  }
+
+  .pessoa-livre {
+    color: var(--green);
+  }
+
+  /* Linha de disponíveis: separada das pessoas por uma linha mais forte, e
+     com fundo um tom acima — é um resumo, não mais uma pessoa.
+
+     O tom acima é uma camada translúcida POR CIMA do fundo opaco do painel,
+     nunca só a camada: o rótulo "Disponíveis" fica fixo à esquerda ao rolar
+     a grade, e com fundo translúcido as etiquetas dos dias apareciam através
+     dele. */
+  .disponiveis-rotulo,
+  .celula.disponiveis {
+    border-top: 1px solid var(--border-forte);
+    background:
+      linear-gradient(var(--tinta), var(--tinta)),
+      var(--surface);
+  }
+
+  /* Fixo acima das células que rolam por baixo dele. */
+  .disponiveis-rotulo {
+    z-index: 2;
+  }
+
+  .celula.disponiveis {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 4px;
+  }
+
+  .celula.disponiveis.fds {
+    opacity: 0.55;
+  }
+
+  .livre {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    max-width: 100%;
+    padding: 0 7px;
+    border: 1px solid color-mix(in srgb, var(--green) 35%, transparent);
+    border-radius: var(--pill);
+    background: color-mix(in srgb, var(--green) 10%, transparent);
+    color: var(--green);
+    font-size: var(--t-xs);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ninguem {
+    font-size: var(--t-xs);
     color: var(--text-3);
   }
 
   .grade-vazia {
     grid-column: 1 / -1;
     margin: 0;
-    padding: 34px 16px;
+    padding: 40px 16px;
     text-align: center;
-    color: var(--text-2);
-    font-size: 13px;
+    color: var(--text-3);
+    font-size: var(--t-md);
   }
 
   .rodape {
     margin: 0;
   }
 
-  /* Painel da obra. Conteúdo denso, moldura discreta: o dado é o protagonista. */
+  /* Painel da obra. Conteúdo denso, moldura discreta: o dado é o
+     protagonista. */
   .det {
-    width: min(430px, 92vw);
-    padding: 20px 22px 18px;
+    width: min(440px, 92vw / var(--zoom));
+    padding: 20px 20px 16px;
   }
 
   .texto {
-    width: min(560px, 94vw);
-    padding: 20px 22px 18px;
+    width: min(560px, 94vw / var(--zoom));
+    padding: 20px 20px 16px;
   }
 
   .det-topo {
@@ -763,47 +892,50 @@
 
   .det-topo h3 {
     margin: 0;
-    font-size: 16px;
-    line-height: 1.3;
+    font-size: var(--t-lg);
+    font-weight: 600;
+    line-height: 1.35;
     flex: 1;
   }
 
   .det-x {
-    padding: 4px 9px;
-    font-size: 13px;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    margin: -4px -6px 0 0;
   }
 
   .det-selos {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     flex-wrap: wrap;
-    margin-top: 11px;
+    margin-top: 10px;
+  }
+
+  .det-tipo,
+  .det-coluna {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    font-size: var(--t-xs);
+    font-weight: 500;
+    border: 1px solid var(--border-forte);
+    border-radius: var(--pill);
+    padding: 0 8px;
+    color: var(--text-2);
   }
 
   .det-tipo {
-    font-size: 10px;
-    font-weight: 650;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--brand-contrast);
-    background: var(--brand);
-    border-radius: 999px;
-    padding: 3px 9px;
-  }
-
-  .det-coluna {
-    font-size: 11px;
-    color: var(--text-2);
-    border: 1px solid var(--border-forte);
-    border-radius: 999px;
-    padding: 2px 9px;
+    color: var(--brand-ink);
+    border-color: var(--brand-linha);
   }
 
   .det-corpo {
     display: flex;
     flex-direction: column;
-    margin-top: 16px;
+    margin-top: 14px;
+    border-top: 1px solid var(--border);
   }
 
   .det-linha {
@@ -811,7 +943,7 @@
     gap: 14px;
     padding: 9px 0;
     border-bottom: 1px solid var(--border);
-    font-size: 13px;
+    font-size: var(--t-md);
   }
 
   .det-linha:last-child {
@@ -819,10 +951,9 @@
   }
 
   .det-rotulo {
-    width: 92px;
+    width: 96px;
     flex: none;
     color: var(--text-3);
-    font-size: 12px;
   }
 
   .det-valor {
@@ -830,10 +961,21 @@
     min-width: 0;
   }
 
+  /* A ação do painel ocupa a largura toda: é a única saída dele, e num
+     painel estreito o botão encostado no canto se esconde. */
   .det-acoes {
     display: flex;
-    justify-content: flex-end;
-    margin-top: 18px;
+    margin-top: 16px;
+  }
+
+  .det-acoes :global(.botao-primario) {
+    flex: 1;
+    height: 34px;
+  }
+
+  .det-acoes.espalhado :global(.botao-primario) {
+    flex: none;
+    height: var(--altura-controle);
   }
 
   .det-acoes.espalhado {
@@ -852,13 +994,14 @@
     border: 1px solid var(--border-forte);
     border-radius: var(--raio-pequeno);
     font-family: var(--mono);
-    font-size: 12px;
-    line-height: 1.55;
+    font-size: var(--t-sm);
+    line-height: 1.6;
     resize: vertical;
   }
 
   .texto-corpo:focus-visible {
-    outline: 2px solid var(--brand-ink);
-    outline-offset: 1px;
+    outline: none;
+    border-color: var(--brand-linha);
+    box-shadow: 0 0 0 3px var(--brand-soft);
   }
 </style>

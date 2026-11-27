@@ -21,10 +21,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 12px 14px;
+    padding: 10px 12px 10px 14px;
     border: 1px solid var(--border);
-    border-radius: var(--raio-pequeno);
-    background: var(--surface-2);
+    border-radius: var(--raio);
+    background: var(--tinta);
   }
 
   .texto {
@@ -35,7 +35,8 @@
   }
 
   .texto strong {
-    font-weight: 600;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
   }
 
   /* O nome do arquivo é longo e não pode empurrar o botão para fora. */
