@@ -1,8 +1,10 @@
 # AGENTS.md — AI Demand Manager
 
 Leia antes de mexer. Complementos: `README.md`, `docs/ARCHITECTURE.md`,
-`docs/DEVELOPMENT.md`. Se o código divergir deste texto, o código vale —
-corrija o texto no mesmo commit.
+`docs/DEVELOPMENT.md` e, para qualquer mudança de interface,
+`docs/DESIGN.md` (o prompt da direção visual) e `docs/FERRAMENTAS.md` (o que
+a janela aguenta e o que vale instalar). Se o código divergir deste texto, o
+código vale — corrija o texto no mesmo commit.
 
 ## Regras que não se quebram
 

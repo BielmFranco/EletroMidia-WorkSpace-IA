@@ -16,7 +16,7 @@ assistente de IA estiver desligado, que é como ele nasce.
 | 2 | Persistência: SQLite, modelos, Alembic, serviços | **pronta** |
 | 3 | Importação de planilhas com mapeamento e prévia | **pronta** |
 | 4 | Kanban com drag-and-drop persistido | **pronta** |
-| 5 | Dashboard e analytics com dados reais | **pronta** |
+| 5 | Panorama com dados reais, hoje dentro do Consultor (Dashboard e Analytics saíram em 27/11) | **pronta** |
 | 6 | Integração Gemini (consulta) | **pronta** |
 | 7 | Autonomia híbrida: propostas e aprovação | a fazer |
 | 8 | Testes, backup, segurança | **pronta** |
