@@ -79,15 +79,25 @@
       <dd>{saude?.versao ?? "—"}</dd>
       <dt>Banco de dados</dt>
       <dd>{saude ? `pronto · ${saude.colunas_kanban} colunas no quadro` : "—"}</dd>
-      <dt>Assistente de IA</dt>
-      <dd>{saude ? (saude.ia_habilitada ? "Habilitado" : "Desligado") : "—"}</dd>
+      <dt>Consultor de IA</dt>
+      <dd>
+        {saude
+          ? saude.ia_motor === "local"
+            ? "Modelo local"
+            : saude.ia_motor === "gemini"
+              ? "Gemini (internet)"
+              : "Desligado"
+          : "—"}
+      </dd>
     </dl>
     <p class="nota">
-      {#if saude?.ia_habilitada}
-        Com o assistente habilitado, os campos das demandas usados em cada
-        consulta são enviados à API do Google.
+      {#if saude?.ia_motor === "gemini"}
+        Com o Gemini, os campos das demandas usados em cada pergunta são
+        enviados à API do Google.
+      {:else if saude?.ia_motor === "local"}
+        O modelo local roda nesta máquina: nenhum dado sai daqui.
       {:else}
-        Nenhum dado sai desta máquina enquanto o assistente estiver desligado.
+        Nenhum dado sai desta máquina enquanto o consultor estiver desligado.
       {/if}
     </p>
   </div>

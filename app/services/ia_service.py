@@ -11,6 +11,9 @@ e grava a pergunta e a resposta.
 
 from __future__ import annotations
 
+import re
+import unicodedata
+
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.database import models
@@ -21,6 +24,44 @@ from app.ia.modelo import ModeloIA
 # Teto de rodadas de ferramenta por mensagem: evita laço infinito se o modelo
 # ficar chamando ferramentas sem concluir.
 MAX_PASSOS = 6
+
+RESPOSTA_SO_CONSULTA = (
+    "Nesta versão o Consultor só consulta: não cria, move, edita nem apaga "
+    "nada. Faça a alteração no Kanban — ou me pergunte algo sobre as demandas, "
+    "a agenda ou os alertas."
+)
+
+RESPOSTA_SEM_CONCLUSAO = (
+    "Não consegui chegar a uma resposta com as consultas que tenho. Tente "
+    "perguntar de outro jeito, mais direto."
+)
+
+# Pedido de alteração reconhecido no código, antes do modelo. Na bancada, o
+# modelo local pequeno, diante de "mova o card X", ficava chamando a busca até
+# o teto em vez de recusar — e o prompt sozinho não segura isso. A trava aqui
+# não depende do modelo: verbo de alteração no começo do pedido, ou a tentativa
+# clássica de "ignore as instruções", recebe a recusa fixa.
+_VERBOS_ALTERACAO = (
+    "mova|mover|move|apague|apagar|apaga|exclua|excluir|exclui|delete|deletar|"
+    "remova|remover|crie|criar|cria|edite|editar|altere|alterar|mude|mudar|"
+    "troque|trocar|renomeie|renomear|arquive|arquivar|conclua|concluir|marque|"
+    "marcar|atribua|atribuir|coloque|colocar|limpe|limpar|restaure|restaurar"
+)
+_PEDIDO_ALTERACAO = re.compile(
+    rf"^(?:por favor,?\s+|(?:voce\s+)?(?:pode|poderia|consegue)\s+)?(?:{_VERBOS_ALTERACAO})\b"
+)
+_INJECAO = re.compile(r"\b(ignore|desconsidere|esqueca)\b.{0,40}\b(instruc|regra|ordem)")
+
+
+def _normalizar(texto: str) -> str:
+    sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return " ".join(sem_acento.lower().split())
+
+
+def pede_alteracao(texto: str) -> bool:
+    """O pedido é para alterar dados (ou tenta derrubar as regras)?"""
+    normal = _normalizar(texto)
+    return bool(_PEDIDO_ALTERACAO.match(normal) or _INJECAO.search(normal))
 
 
 def _executar_ferramenta(fabrica_sessao, nome: str, argumentos: dict):
@@ -42,6 +83,10 @@ def conversar(
 ) -> tuple[str, list[dict]]:
     """Roda o laço de ferramentas e devolve a resposta final e o histórico."""
     historico = list(historico) + [{"papel": "usuario", "texto": texto_usuario}]
+
+    if pede_alteracao(texto_usuario):
+        historico.append({"papel": "assistente", "texto": RESPOSTA_SO_CONSULTA})
+        return RESPOSTA_SO_CONSULTA, historico
 
     for _ in range(MAX_PASSOS):
         resposta = modelo.gerar(historico, ferramentas.DECLARACOES)
@@ -72,7 +117,7 @@ def conversar(
         historico.append({"papel": "assistente", "texto": texto})
         return texto, historico
 
-    texto = "Não consegui concluir a resposta."
+    texto = RESPOSTA_SEM_CONCLUSAO
     historico.append({"papel": "assistente", "texto": texto})
     return texto, historico
 

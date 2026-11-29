@@ -61,6 +61,16 @@ class Caminhos:
     def banco(self) -> Path:
         return self.database / "ai_demand.db"
 
+    @property
+    def ia_local(self) -> Path:
+        """Pacote do modelo local: `llama/llama-server.exe` e `modelos/*.gguf`.
+
+        Fica com os dados, não com o programa: são gigabytes que não podem ir
+        no instalador nem sumir quando o app é atualizado. Não é criada aqui —
+        a pasta só existe quando alguém copia o pacote para ela.
+        """
+        return self.raiz / "ia-local"
+
     def criar(self) -> None:
         """Cria as pastas que ainda não existem. Idempotente."""
         for pasta in (
@@ -80,6 +90,9 @@ class Caminhos:
                 ) from erro
 
 
+MOTORES_IA = ("desligado", "local", "gemini")
+
+
 @dataclass(frozen=True)
 class Configuracao:
     """Opções lidas do ambiente, já validadas."""
@@ -89,6 +102,12 @@ class Configuracao:
     ia_habilitada: bool
     gemini_api_key: str | None
     gemini_modelo: str | None
+    # Quem responde no Consultor: "local" (llama.cpp nesta máquina, nada sai
+    # daqui), "gemini" (API do Google) ou "desligado".
+    ia_motor: str = "desligado"
+    # Pasta do pacote local e, opcionalmente, o arquivo .gguf escolhido à mão.
+    ia_local_dir: Path | None = None
+    ia_local_modelo: str | None = None
 
     @property
     def url_banco(self) -> str:
@@ -133,18 +152,70 @@ def carregar(*, criar_pastas: bool = True) -> Configuracao:
             f"AIDM_LOG_LEVEL inválido: {nivel!r}. Use um de {sorted(_NIVEIS_LOG)}."
         )
 
-    ia_habilitada = _booleano(os.getenv("AIDM_IA_HABILITADA"), padrao=False)
     chave = os.getenv("AIDM_GEMINI_API_KEY", "").strip() or None
     modelo = os.getenv("AIDM_GEMINI_MODELO", "").strip() or None
+    local_dir_txt = os.getenv("AIDM_IA_LOCAL_DIR", "").strip()
+    local_dir = (
+        Path(local_dir_txt).expanduser().resolve() if local_dir_txt else caminhos.ia_local
+    )
+    local_modelo = os.getenv("AIDM_IA_LOCAL_MODELO", "").strip() or None
 
-    # Falha fechada: sem chave não há IA, mesmo que a variável diga o contrário.
-    if ia_habilitada and not chave:
-        ia_habilitada = False
+    motor = escolher_motor(
+        pedido=os.getenv("AIDM_IA_MOTOR"),
+        gemini_ligado=_booleano(os.getenv("AIDM_IA_HABILITADA"), padrao=False),
+        chave=chave,
+        local_pronto=pacote_local_pronto(local_dir),
+    )
 
     return Configuracao(
         caminhos=caminhos,
         nivel_log=nivel,
-        ia_habilitada=ia_habilitada,
+        ia_habilitada=motor != "desligado",
         gemini_api_key=chave,
         gemini_modelo=modelo,
+        ia_motor=motor,
+        ia_local_dir=local_dir,
+        ia_local_modelo=local_modelo,
     )
+
+
+def pacote_local_pronto(pasta: Path) -> bool:
+    """O pacote local está completo: o servidor e pelo menos um modelo."""
+    try:
+        return (pasta / "llama" / "llama-server.exe").is_file() and any(
+            (pasta / "modelos").glob("*.gguf")
+        )
+    except OSError:
+        return False
+
+
+def escolher_motor(
+    *, pedido: str | None, gemini_ligado: bool, chave: str | None, local_pronto: bool
+) -> str:
+    """Decide quem responde no Consultor. Falha fechada em todos os caminhos.
+
+    - Pedido explícito (`AIDM_IA_MOTOR`) vale, mas só se o motor puder rodar:
+      "gemini" sem chave e "local" sem o pacote viram "desligado".
+    - Sem pedido: o jeito antigo (`AIDM_IA_HABILITADA=true` + chave) continua
+      ligando o Gemini; senão, o pacote local presente liga o local — ele não
+      manda nada para fora, então ligar sozinho não quebra a regra 1.
+    - O Gemini nunca entra como reserva automática do local: trocar de motor
+      sem o usuário saber mandaria dados para fora calado.
+    """
+    pedido = (pedido or "").strip().lower()
+    if pedido:
+        if pedido not in MOTORES_IA:
+            raise ConfiguracaoInvalida(
+                f"AIDM_IA_MOTOR inválido: {pedido!r}. Use um de {list(MOTORES_IA)}."
+            )
+        if pedido == "gemini":
+            return "gemini" if chave else "desligado"
+        if pedido == "local":
+            return "local" if local_pronto else "desligado"
+        return "desligado"
+
+    if gemini_ligado and chave:
+        return "gemini"
+    if local_pronto:
+        return "local"
+    return "desligado"

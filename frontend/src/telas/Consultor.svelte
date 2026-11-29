@@ -4,8 +4,10 @@
   //
   // 1. Panorama de hoje — calculado aqui, direto do banco (/painel). Funciona
   //    sempre, com a IA ligada ou não, e nada dele sai da máquina.
-  // 2. Pergunte ao consultor — o chat com o Gemini. Só existe com a IA ligada;
-  //    desligada, a seção diz isso em vez de sumir com a tela inteira.
+  // 2. Pergunte ao consultor — o chat. Responde com o motor configurado: o
+  //    modelo local (llama.cpp nesta máquina, nada sai daqui) ou o Gemini (pela
+  //    internet). A seção diz qual é, sempre. Desligada, diz isso em vez de
+  //    sumir com a tela inteira.
   //
   // O modelo consulta pelas mesmas funções que desenham o panorama, então a
   // resposta e o número na tela não divergem.
@@ -66,6 +68,10 @@
   // --- Conversa -----------------------------------------------------------------
 
   let ligada = $state(null); // null = ainda verificando
+  let motor = $state(null); // "local" | "gemini" | "desligado"
+  let nomeModelo = $state(null);
+  let carregando = $state(false); // modelo local subindo para a memória
+  let espera = null;
   let turnos = $state([]);
   let conversa = $state(null);
   let texto = $state("");
@@ -76,11 +82,48 @@
 
   async function verificar() {
     try {
-      ligada = (await api("/ia/estado")).habilitada;
+      const estado = await api("/ia/estado");
+      ligada = estado.habilitada;
+      motor = estado.motor ?? (estado.habilitada ? "gemini" : "desligado");
+      nomeModelo = estado.modelo ?? null;
+      // O modelo local leva alguns segundos para carregar. Pede para subir já
+      // ao abrir a tela, para a primeira pergunta não pagar essa espera.
+      if (motor === "local" && !estado.pronto) aquecer();
     } catch {
       ligada = false;
     }
   }
+
+  async function aquecer() {
+    carregando = true;
+    try {
+      await postar("/ia/aquecer", {});
+    } catch {
+      carregando = false;
+      return;
+    }
+    const inicio = Date.now();
+    const conferir = async () => {
+      try {
+        const estado = await api("/ia/estado");
+        if (estado.pronto) {
+          carregando = false;
+          return;
+        }
+      } catch {
+        // servidor do app fora do ar: a mensagem de erro vem na pergunta
+      }
+      // Três minutos é o teto de carga no backend; depois disso, para de
+      // perguntar e deixa a primeira mensagem dizer o que houve.
+      if (Date.now() - inicio < 180000) espera = setTimeout(conferir, 2000);
+      else carregando = false;
+    };
+    espera = setTimeout(conferir, 1500);
+  }
+
+  $effect(() => () => clearTimeout(espera));
+
+  const local = $derived(motor === "local");
 
   function rolarFim() {
     // Depois do próximo paint: antes disso a altura ainda é a antiga.
@@ -253,21 +296,29 @@
     {/if}
   </section>
 
-  <!-- 2. Conversa: Gemini, só com a IA ligada. -->
+  <!-- 2. Conversa: com o motor configurado, dito na tela. -->
   <section class="parte conversa" aria-labelledby="titulo-conversa">
     <header class="parte-topo">
       <div>
         <h2 id="titulo-conversa">Pergunte ao consultor</h2>
         <p class="sub">
-          {#if ligada}
+          {#if ligada && local}
+            Modelo local, nesta máquina — nada sai daqui. Só consulta, não altera nada.
+          {:else if ligada}
             Gemini, pela internet. Só consulta — não altera nada.
           {:else}
-            Usa o Gemini, pela internet. Está desligado.
+            Desligado.
           {/if}
         </p>
       </div>
       {#if ligada}
-        <span class="selo-online"><i aria-hidden="true"></i>IA ligada</span>
+        {#if carregando}
+          <span class="selo-carregando">Carregando o modelo…</span>
+        {:else}
+          <span class="selo-online" class:selo-nuvem={!local}>
+            <i aria-hidden="true"></i>{local ? `Local · ${nomeModelo ?? "modelo"}` : "Gemini · internet"}
+          </span>
+        {/if}
         {#if turnos.length}
           <button class="botao botao-mini botao-discreto" type="button" onclick={novaConversa} disabled={ocupado}>
             Nova conversa
@@ -285,9 +336,9 @@
             O panorama acima continua funcionando sem ela.
           </p>
           <p class="nota">
-            Para ligar, configure a chave do Gemini (AIDM_IA_HABILITADA=true e
-            AIDM_GEMINI_API_KEY). Com ela ligada, os campos das demandas usados
-            em cada pergunta são enviados à API do Google.
+            Para ligar sem internet, copie o pacote do modelo local para a pasta
+            <code>ia-local</code> dos dados do app e reabra. Com o Gemini, os
+            campos usados em cada pergunta vão para a API do Google.
           </p>
         </div>
       </div>
@@ -297,7 +348,9 @@
           <p class="ia-abertura">
             Pergunte em português sobre as demandas, a agenda e os alertas. O
             consultor lê o banco e responde; números em cartão vêm direto da
-            consulta, não do texto do modelo.
+            consulta, não do texto do modelo.{#if local}{" "}No modelo local, cada
+            resposta leva alguns segundos — ele roda no processador desta
+            máquina.{/if}
           </p>
         {/if}
 
@@ -316,7 +369,7 @@
               <div class="ia-conteudo">
                 <span class="sr-only">{turno.papel === "assistente" ? "Consultor:" : "Você:"}</span>
                 {#if turno.pendente}
-                  <span class="ia-pensando">Consultando o banco…</span>
+                  <span class="ia-pensando">{local ? "Consultando o banco e pensando aqui na máquina…" : "Consultando o banco…"}</span>
                 {:else if turno.papel === "usuario"}
                   {turno.texto}
                 {:else}
@@ -652,6 +705,16 @@
     flex: 1;
     padding-top: 18px;
     border-top: 1px solid var(--border);
+  }
+
+  .selo-carregando {
+    font-size: var(--t-sm);
+    color: var(--text-3);
+    animation: respira 1.4s ease-in-out infinite;
+  }
+
+  .selo-nuvem {
+    color: var(--amber) !important;
   }
 
   .selo-online {

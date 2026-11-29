@@ -28,6 +28,9 @@ def ambiente_limpo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("AIDM_IA_HABILITADA", "false")
     monkeypatch.setenv("AIDM_GEMINI_API_KEY", "")
     monkeypatch.setenv("AIDM_GEMINI_MODELO", "")
+    monkeypatch.setenv("AIDM_IA_MOTOR", "")
+    monkeypatch.setenv("AIDM_IA_LOCAL_DIR", "")
+    monkeypatch.setenv("AIDM_IA_LOCAL_MODELO", "")
     return dados
 
 
