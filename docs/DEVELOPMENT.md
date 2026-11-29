@@ -114,6 +114,36 @@ ar e janela em branco.
 Se a janela abrir vazia, procure no log por `E_ABORT` e confira se há
 `msedgewebview2.exe` órfão com `Temp\tmp` na linha de comando.
 
+## Consultor com modelo local
+
+O pacote local não entra no git nem no instalador (são gigabytes). Ele mora na
+pasta de dados, em `ia-local\`:
+
+```
+ia-local\llama\llama-server.exe   + as DLLs do zip "win-cpu-x64" do llama.cpp
+ia-local\modelos\Qwen3.5-2B-Q4_K_M.gguf
+```
+
+Com o pacote lá, o app abre com o Consultor no modo local. Para desenvolver
+sem copiar nada, aponte `AIDM_IA_LOCAL_DIR` para a pasta do pacote.
+
+**Por que o 2B.** Bancada de 20 perguntas reais, no laço do próprio
+Consultor, num PC de mesa (29/11/2026):
+
+| Modelo | Acerto da ferramenta | Mediana | Pior caso | Memória do servidor |
+|---|---|---|---|---|
+| Qwen3.5-2B (Q4_K_M) | 19/20 | 10 s | 37 s | 2,2 GB |
+| Qwen3.5-4B (Q4_K_M) | 19/20 | 33 s | 88 s | 3,7 GB |
+
+O 4B não acertou mais e foi três vezes mais lento; num PC de 8 GB ele
+disputa memória com o resto do dia. A pergunta que os dois erram ("qual
+empresa tem mais obras?") vai à agenda da semana em vez do total.
+
+O que a bancada mudou no código: o panorama passou a mandar `frases` prontas
+(o 2B confundia "total" com "em aberto" lendo só as chaves), a busca passou a
+devolver `total_encontradas` (a contagem saía igual ao tamanho da página) e o
+pedido de alteração é recusado antes do modelo.
+
 ## Pendências conhecidas
 
 - `StarletteDeprecationWarning: Using httpx with starlette.testclient is

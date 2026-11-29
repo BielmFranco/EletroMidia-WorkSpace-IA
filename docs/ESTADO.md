@@ -56,6 +56,7 @@ Três regras que decidem quase toda discussão de escopo:
 | Dashboard e Assistente viram uma aba só, **Consultor**: panorama local (alertas, 4 indicadores, o dia de hoje) em cima e o chat Gemini embaixo; o panorama funciona com a IA desligada. Gráfico de fluxo, rosca e `/painel/fluxo` saíram | **novo em 27/11** | testes + conferido na tela nos dois temas |
 | O Gemini ganhou duas consultas só de leitura (panorama e agenda da semana) e a busca passou a ver instalador e data de instalação | **novo em 27/11** | testes |
 | Faixa de alertas no Kanban, com "Ver no Consultor" | **novo em 27/11** | conferido na tela |
+| Consultor com **modelo local** (llama.cpp + Qwen3.5-2B, nada sai da máquina), ao lado do Gemini; trava que recusa pedido de alteração antes do modelo | **novo em 29/11** | testes + bancada de 20 perguntas (19/20) + pergunta real pela tela |
 | Mover os cards selecionados para uma coluna | **novo em 27/11** | testes + conferido na tela |
 | Analytics removido (a regra de data de conclusão continua testada) | **27/11** | suíte completa |
 | Tema claro, fundo da marca, folha de caderno, Central de Acessibilidade | **novo em 27/11** | testes + varredura de 7 telas × 2 temas com fonte 125% |

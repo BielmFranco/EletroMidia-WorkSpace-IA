@@ -91,11 +91,24 @@ A aplicação passa `private_mode=False` e `storage_path` apontando para
 
 ### A IA nasce desligada, e não terá ferramentas de execução
 
-Ainda não implementada (Fase 6), mas a decisão já está tomada e condiciona o
-desenho:
+O Consultor tem dois motores atrás do mesmo protocolo `ModeloIA`
+(`app/ia/modelo.py`): o **local** (`app/ia/local.py`) e o **Gemini**. Quem
+responde é decidido em `config.escolher_motor`, uma vez, ao abrir o app:
 
-1. Sem `AIDM_GEMINI_API_KEY`, a IA fica desligada mesmo que
+1. Sem `AIDM_GEMINI_API_KEY`, o Gemini fica desligado mesmo que
    `AIDM_IA_HABILITADA=true` — falha fechada, verificada em teste.
+1. O motor local liga sozinho quando o pacote (`ia-local\llama\llama-server.exe`
+   + `ia-local\modelos\*.gguf`) está na pasta de dados: ele não manda nada
+   para fora, então ligar sem pedir não quebra a regra 1.
+1. Um motor nunca é reserva automático do outro. Trocar do local para o
+   Gemini sem o usuário saber mandaria dados para fora calado.
+1. O motor local é um processo filho (`llama-server.exe`) só no 127.0.0.1,
+   porta livre e chave própria por execução. Ele entra num Job Object do
+   Windows com "matar ao fechar": morre junto com o app mesmo num
+   encerramento forçado (conferido matando o processo do app).
+1. Pedido de alteração ("mova", "apague", "ignore as instruções"…) é
+   recusado no código (`ia_service.pede_alteracao`), antes do modelo: o
+   modelo local pequeno não segura isso só pelo prompt.
 2. O modelo receberá apenas ferramentas de **consulta** e de **preparo de
    proposta** (`prepare_*`). As ferramentas de **execução** não existirão no
    toolset do modelo: quem as dispara é o clique do usuário no botão de
