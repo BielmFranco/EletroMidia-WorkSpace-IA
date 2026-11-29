@@ -63,7 +63,11 @@ def test_panorama_e_o_mesmo_da_tela(sessao) -> None:
 
     ticket_service.criar_ticket(sessao, TicketCriar(title="Obra sem data"))
 
-    assert ferramentas.panorama_operacao(sessao) == painel_service.visao(sessao)
+    panorama = ferramentas.panorama_operacao(sessao)
+
+    visao = painel_service.visao(sessao)
+    assert panorama["numeros"] == {k: visao[k] for k in ferramentas.NUMEROS_PANORAMA}
+    assert "1 demanda(s) em aberto, de 1 no total; 0 concluída(s)." in panorama["frases"]
 
 
 def test_agenda_da_semana_traz_disponiveis(sessao) -> None:
@@ -84,8 +88,8 @@ def test_buscar_sem_data_e_por_instalador(sessao) -> None:
     ticket_service.criar_ticket(sessao, TicketCriar(title="Com data", installer="JF", start_date=date(2026, 12, 3)))
     ticket_service.criar_ticket(sessao, TicketCriar(title="Sem data"))
 
-    sem = ferramentas.buscar_demandas(sessao, sem_data=True)
-    do_jf = ferramentas.buscar_demandas(sessao, instalador="jf")
+    sem = ferramentas.buscar_demandas(sessao, sem_data=True)["demandas"]
+    do_jf = ferramentas.buscar_demandas(sessao, instalador="jf")["demandas"]
 
     assert [d["titulo"] for d in sem] == ["Sem data"]
     assert [d["titulo"] for d in do_jf] == ["Com data"]
@@ -98,7 +102,7 @@ def test_buscar_demandas(sessao) -> None:
     )
     ticket_service.criar_ticket(sessao, TicketCriar(title="Revisar contrato"))
 
-    achados = ferramentas.buscar_demandas(sessao, busca="Ana")
+    achados = ferramentas.buscar_demandas(sessao, busca="Ana")["demandas"]
 
     assert [d["titulo"] for d in achados] == ["Trocar lâmpada"]
     assert achados[0]["coluna"] == "Backlog"
@@ -150,7 +154,7 @@ def test_ferramenta_desconhecida_nao_quebra(fabrica_sessao) -> None:
         ]
     )
 
-    resposta, _ = ia_service.conversar(modelo, fabrica_sessao, [], "apaga tudo")
+    resposta, _ = ia_service.conversar(modelo, fabrica_sessao, [], "o que dá para fazer?")
 
     assert resposta == "Não consegui isso."
     erro = modelo.historicos[1][-1]["resultado"]

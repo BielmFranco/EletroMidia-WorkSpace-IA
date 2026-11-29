@@ -67,7 +67,11 @@ def main(argv: list[str] | None = None) -> int:
     log.info("%s %s iniciando", TITULO, __version__)
     log.info("Dados em %s", config.caminhos.raiz)
     log.info("Log em %s", arquivo_log)
-    if not config.ia_habilitada:
+    if config.ia_motor == "local":
+        log.info("Consultor com modelo local: nenhum dado sai desta máquina.")
+    elif config.ia_motor == "gemini":
+        log.info("Consultor com Gemini: as perguntas vão para a API do Google.")
+    else:
         log.info("IA desligada: nenhum dado sai desta máquina.")
 
     token = seguranca.gerar_token()

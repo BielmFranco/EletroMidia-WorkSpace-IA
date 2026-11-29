@@ -44,6 +44,7 @@ from app.schemas.ticket import (
     TicketEditar,
     TicketMover,
 )
+from app.ia.local import ModeloLocal
 from app.ia.modelo import GeminiModelo
 from app.schemas.ia import MensagemEntrada
 from app.services import (
@@ -103,7 +104,8 @@ def criar_app(
     """Monta a aplicação. `token` é o segredo desta execução.
 
     `modelo_ia` existe para os testes injetarem um modelo falso; em uso real é
-    o adaptador do Gemini, que só fala com a API quando chamado.
+    o motor escolhido na configuração: o local (llama.cpp nesta máquina) ou o
+    Gemini. Nenhum dos dois faz nada antes da primeira pergunta.
     """
     frontend = raiz_frontend()
     index = frontend / "index.html"
@@ -126,7 +128,9 @@ def criar_app(
     # A fábrica de sessões fica no estado do app; as rotas das próximas fases
     # abrem uma sessão curta por requisição a partir dela.
     app.state.fabrica_sessao = fabrica_sessao
-    app.state.modelo_ia = modelo_ia or GeminiModelo(config)
+    if modelo_ia is None:
+        modelo_ia = ModeloLocal(config) if config.ia_motor == "local" else GeminiModelo(config)
+    app.state.modelo_ia = modelo_ia
 
     @app.middleware("http")
     async def cabecalhos_de_seguranca(request, call_next):
@@ -153,6 +157,7 @@ def criar_app(
             "status": "ok",
             "versao": __version__,
             "ia_habilitada": config.ia_habilitada,
+            "ia_motor": config.ia_motor,
             "pasta_dados": str(config.caminhos.raiz),
             "colunas_kanban": colunas,
         }
@@ -1049,23 +1054,50 @@ def criar_app(
     # --- Assistente de IA ---------------------------------------------------
 
     @api.get("/ia/estado")
-    async def ia_estado() -> dict:
-        """Diz se o assistente está ligado. A tela usa isto para mostrar o painel."""
+    def ia_estado() -> dict:
+        """Diz se o consultor está ligado, com qual motor e qual modelo.
+
+        `local` = roda nesta máquina e nada sai dela; `gemini` = API do Google.
+        A tela usa isto para dizer, sem ambiguidade, para onde vão os dados.
+        """
+        modelo = app.state.modelo_ia
+        if config.ia_motor == "local" and hasattr(modelo, "descricao"):
+            nome = modelo.descricao()
+        else:
+            nome = config.gemini_modelo if config.ia_motor == "gemini" else None
         return {
             "habilitada": config.ia_habilitada,
-            "modelo": config.gemini_modelo,
+            "motor": config.ia_motor,
+            "modelo": nome,
+            "pronto": modelo.pronto() if hasattr(modelo, "pronto") else True,
         }
 
-    @api.post("/ia/mensagem")
-    async def ia_mensagem(entrada: MensagemEntrada) -> dict:
-        """Envia uma mensagem ao assistente e devolve a resposta.
+    @api.post("/ia/aquecer")
+    def ia_aquecer() -> dict:
+        """Carrega o modelo local em segundo plano quando o Consultor abre.
 
-        Desligado responde 409. O assistente só consulta — não altera nada.
+        Só faz algo com o motor local; para o Gemini não há o que aquecer.
+        """
+        modelo = app.state.modelo_ia
+        if config.ia_motor == "local" and hasattr(modelo, "aquecer"):
+            if not modelo.pronto():
+                modelo.aquecer()
+            return {"aquecendo": not modelo.pronto()}
+        return {"aquecendo": False}
+
+    # `def`, não `async def`: a resposta do modelo leva segundos (o local, no
+    # processador, ainda mais) e, como corrotina, travaria o servidor inteiro
+    # enquanto isso. Função comum roda numa thread à parte.
+    @api.post("/ia/mensagem")
+    def ia_mensagem(entrada: MensagemEntrada) -> dict:
+        """Envia uma mensagem ao consultor e devolve a resposta.
+
+        Desligado responde 409. O consultor só consulta — não altera nada.
         """
         if not config.ia_habilitada:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="O assistente está desligado. Ligue com a chave do Gemini.",
+                detail="O consultor está desligado.",
             )
         try:
             conversa_id, resposta, ferramentas_usadas = ia_service.responder(
@@ -1083,10 +1115,10 @@ def criar_app(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(erro)
             ) from erro
         except Exception:  # falha da API/rede não vaza detalhe nem segredo
-            log.exception("Falha no assistente de IA")
+            log.exception("Falha no consultor de IA")
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="O assistente não respondeu agora. Tente de novo.",
+                detail="O consultor não respondeu agora. Tente de novo.",
             )
         return {
             "conversa_id": conversa_id,

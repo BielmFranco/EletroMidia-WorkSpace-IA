@@ -36,13 +36,21 @@ const DIA = {
 };
 
 let iaLigada = false;
+let motor = "gemini";
+let pronto = true;
 const postar = vi.fn();
 
 vi.mock("../lib/api.js", () => ({
   api: vi.fn(async (caminho) => {
     if (caminho.startsWith("/painel/dia")) return DIA;
     if (caminho.startsWith("/painel")) return VISAO;
-    if (caminho === "/ia/estado") return { habilitada: iaLigada };
+    if (caminho === "/ia/estado")
+      return {
+        habilitada: iaLigada,
+        motor: iaLigada ? motor : "desligado",
+        modelo: motor === "local" ? "Qwen3.5-2B" : null,
+        pronto,
+      };
     throw new Error(`rota inesperada: ${caminho}`);
   }),
   postar: (...args) => postar(...args),
@@ -54,6 +62,8 @@ const esperar = () => new Promise((r) => setTimeout(r, 0));
 describe("consultor", () => {
   beforeEach(() => {
     postar.mockReset();
+    motor = "gemini";
+    pronto = true;
   });
 
   it("o panorama aparece com a IA desligada, e diz que nada sai da máquina", async () => {
@@ -77,7 +87,30 @@ describe("consultor", () => {
 
     expect(screen.getByRole("textbox", { name: "Pergunta para o consultor" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Quem está livre esta semana?" })).toBeInTheDocument();
-    expect(screen.getByText("IA ligada")).toBeInTheDocument();
+    expect(screen.getByText("Gemini · internet")).toBeInTheDocument();
+  });
+
+  it("com o modelo local, diz que nada sai da máquina e pede para carregar o modelo", async () => {
+    iaLigada = true;
+    motor = "local";
+    pronto = false;
+    postar.mockResolvedValue({ aquecendo: true });
+    render(Consultor);
+    await esperar();
+
+    expect(screen.getByText(/Modelo local, nesta máquina — nada sai daqui/)).toBeInTheDocument();
+    expect(screen.getByText("Carregando o modelo…")).toBeInTheDocument();
+    expect(postar).toHaveBeenCalledWith("/ia/aquecer", {});
+  });
+
+  it("com o modelo local já pronto, mostra qual modelo responde", async () => {
+    iaLigada = true;
+    motor = "local";
+    render(Consultor);
+    await esperar();
+
+    expect(screen.getByText("Local · Qwen3.5-2B")).toBeInTheDocument();
+    expect(postar).not.toHaveBeenCalled();
   });
 
   it("uma sugestão vira pergunta e a resposta diz o que consultou", async () => {

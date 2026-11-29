@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.database.models import ColunaKanban, Prioridade, Ticket
@@ -30,13 +30,43 @@ def listar_colunas(sessao: Session) -> list[dict]:
     return dashboard_service.resumo(sessao)["por_coluna"]
 
 
+NUMEROS_PANORAMA = (
+    "hoje", "total", "abertas", "concluidas", "criticas_abertas", "criadas_7d",
+    "concluidas_30d", "instalacoes_semana", "com_data", "sem_data", "prazo_vencido",
+)
+
+
 def panorama_operacao(sessao: Session) -> dict:
     """O mesmo panorama do alto da tela do Consultor: alertas e indicadores.
 
-    É a mesma função que a tela usa (painel_service.visao): o consultor e a
-    tela não podem dar números diferentes para a mesma pergunta.
+    Os números saem da mesma função que a tela usa
+    (painel_service.visao): o consultor e a tela não podem divergir. As
+    `frases` dizem o mesmo em português pronto — na bancada, o modelo local
+    pequeno confundia "total" com "em aberto" lendo só as chaves; com a frase
+    montada aqui, ele repete o número certo.
     """
-    return painel_service.visao(sessao)
+    v = painel_service.visao(sessao)
+    cobertura = round(100 * v["com_data"] / v["total"]) if v["total"] else 0
+    frases = [
+        f"Hoje é {v['hoje']}.",
+        f"{v['abertas']} demanda(s) em aberto, de {v['total']} no total; "
+        f"{v['concluidas']} concluída(s).",
+        f"{v['criticas_abertas']} demanda(s) crítica(s) em aberto.",
+        f"{v['instalacoes_semana']} instalação(ões) nesta semana "
+        f"({v['semana']['de']} a {v['semana']['ate']}).",
+        f"Cobertura da agenda: {cobertura}% — {v['com_data']} de {v['total']} "
+        f"obra(s) com data de instalação; {v['sem_data']} sem data.",
+        f"{v['prazo_vencido']} demanda(s) com prazo de contrato vencido.",
+    ]
+    if v["por_empresa"]:
+        topo = ", ".join(f"{e['responsavel']} ({e['total']})" for e in v["por_empresa"][:3])
+        frases.append(f"Empresas de elevador com mais demandas: {topo}.")
+    frases += [f"Alerta: {a['texto']}" for a in v["alertas"]] or ["Nenhum alerta."]
+    # Só os números de topo vão junto. As listas por coluna e por empresa
+    # inteiras dobravam o texto lido pelo modelo local — e o tempo de resposta
+    # no processador — sem mudar nenhuma resposta.
+    numeros = {chave: v[chave] for chave in NUMEROS_PANORAMA}
+    return {"frases": frases, "numeros": numeros}
 
 
 def agenda_da_semana(sessao: Session, *, agrupar: str = "instalador") -> dict:
@@ -85,7 +115,7 @@ def buscar_demandas(
     instalador: str | None = None,
     sem_data: bool = False,
     limite: int = 10,
-) -> list[dict]:
+) -> dict:
     """Busca demandas por texto, prioridade, instalador ou falta de data.
 
     Devolve no máximo `limite`.
@@ -117,10 +147,13 @@ def buscar_demandas(
         teto = 10
 
     nomes = {c.id: c.name for c in sessao.scalars(select(ColunaKanban))}
+    total = sessao.scalar(select(func.count()).select_from(Ticket).where(*filtros)) or 0
     tickets = sessao.scalars(
         select(Ticket).where(*filtros).order_by(Ticket.position, Ticket.id).limit(teto)
     ).all()
-    return [
+    # O total vem junto: sem ele, "quantas obras sem data?" virava "10" — o
+    # tamanho da página, não a resposta.
+    demandas = [
         {
             "id": t.id,
             "titulo": t.title,
@@ -136,6 +169,7 @@ def buscar_demandas(
         }
         for t in tickets
     ]
+    return {"total_encontradas": total, "mostrando": len(demandas), "demandas": demandas}
 
 
 # Ligação nome -> função. Só leitura.
@@ -167,8 +201,10 @@ DECLARACOES: list[dict] = [
         "description": (
             "Panorama da operação hoje: alertas (prazo vencido, crítica sem "
             "instalador, obras sem data de instalação), demandas em aberto, "
-            "críticas, instalações na semana e cobertura da agenda. Use para "
-            "perguntas gerais sobre a situação e sobre os alertas."
+            "críticas, instalações na semana, prazo vencido e cobertura da agenda "
+            "(%) e as empresas de elevador com mais demandas. Traz 'frases' prontas "
+            "com os números certos. Use para perguntas gerais sobre a situação, "
+            "contagens, empresas e alertas."
         ),
         "parameters": {"type": "object", "properties": {}},
     },
@@ -196,7 +232,7 @@ DECLARACOES: list[dict] = [
         "description": (
             "Busca demandas por texto (título, empresa, número, categoria/estado), "
             "por prioridade, por instalador ou só as sem data de instalação. "
-            "Devolve também instalador e período de instalação."
+            "Devolve total_encontradas (a contagem real) e até `limite` demandas, com instalador e período de instalação."
         ),
         "parameters": {
             "type": "object",
