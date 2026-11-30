@@ -23,7 +23,7 @@ from app.servidor import HOST, ServidorLocal
 
 log = logging.getLogger(__name__)
 
-TITULO = "AI Demand Manager"
+TITULO = "Eletromidia Workspace"
 LARGURA = 1440
 ALTURA = 900
 MINIMO = (1120, 720)
