@@ -291,6 +291,7 @@ def buscar_demandas(
     Devolve no máximo `limite`.
     """
     filtros = [Ticket.excluido_em.is_(None)]
+    nome_coluna = None
     if coluna and coluna.strip():
         # "concluido" tem que achar "Concluído": compara sem acento e sem caixa.
         alvo = _sem_acento(coluna)
@@ -303,6 +304,8 @@ def buscar_demandas(
             nomes_colunas = ", ".join(c.name for c in sessao.scalars(select(ColunaKanban)))
             return {"erro": f"Não há coluna '{coluna}'. Colunas: {nomes_colunas}."}
         filtros.append(Ticket.status_id.in_(ids))
+        if len(ids) == 1:
+            nome_coluna = sessao.get(ColunaKanban, ids[0]).name
     if instalador and instalador.strip():
         filtros.append(Ticket.installer.in_(instalador_service.variantes(sessao, instalador.strip())))
     if sem_data:
@@ -376,9 +379,12 @@ def buscar_demandas(
             ),
             "demandas": compactas,
         }
-    titulos = "; ".join(d["titulo"] for d in demandas)
+    # Cada título leva a coluna onde está: "existe X em Y?" se responde lendo a
+    # frase, mesmo quando o modelo esquece de filtrar pela coluna.
+    titulos = "; ".join(f"{d['titulo']} (em {d['coluna']})" for d in demandas)
     frase = (
         f"{total} demanda(s) encontrada(s)"
+        + (f" na coluna {nome_coluna}" if nome_coluna else "")
         + (f", mostrando {len(demandas)}" if len(demandas) < total else "")
         + (f": {titulos}." if demandas else ".")
     )

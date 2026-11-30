@@ -317,3 +317,86 @@ def test_lista_da_tela_nao_vai_para_o_modelo() -> None:
 
     assert registro["resultado"]["demandas"] == [{"id": 1}]  # a tela recebe tudo
     assert "demandas" not in mensagens[-1]["content"]  # o modelo, não
+
+
+def test_aquecer_le_as_instrucoes_antes_de_dizer_pronto(config, monkeypatch) -> None:
+    """A 1ª pergunta gastava 29 s lendo instruções; o aquecimento as lê antes."""
+
+    class ServidorFalso:
+        pronto = True
+
+        def garantir(self):
+            pass
+
+    modelo = local.ModeloLocal(config)
+    pedidos = []
+    modelo._servidor = ServidorFalso()
+    monkeypatch.setattr(modelo, "_obter_servidor", lambda: modelo._servidor)
+    monkeypatch.setattr(modelo, "_pedir", lambda h, d, max_tokens=None: pedidos.append((d, max_tokens)) or {})
+
+    assert modelo.pronto() is False
+    modelo.aquecer()
+    for _ in range(100):
+        if modelo.pronto():
+            break
+        import time
+
+        time.sleep(0.01)
+
+    assert modelo.pronto() is True
+    declaracoes, max_tokens = pedidos[0]
+    from app.ia import ferramentas
+
+    assert declaracoes == ferramentas.DECLARACOES  # mesmo começo das perguntas reais
+    assert max_tokens == 1
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ('Existe "Paradiso" em "Em andamento"?', "Em andamento"),
+        ('"Acacia" esta em "A Fazer"?', "A fazer"),
+        ("Tem Paradiso nas concluidas?", "Concluído"),
+        ("Quais obras do instalador JF?", None),  # "instala" não é a coluna
+        ("Tem obra Paradiso?", None),
+    ],
+)
+def test_coluna_no_texto(texto, esperado) -> None:
+    from app.services import ia_service
+
+    nomes = ["Backlog", "A fazer", "Instalação marcada", "Em andamento", "Em revisão", "Concluído"]
+    assert ia_service.coluna_no_texto(texto, nomes) == esperado
+
+
+def test_busca_sem_coluna_ganha_a_coluna_da_pergunta(fabrica_sessao, sessao) -> None:
+    """O 2B buscava só "Paradiso" e dizia que as três estavam em Em andamento."""
+    from sqlalchemy import select
+
+    from app.database.models import ColunaKanban
+    from app.ia.modelo import ChamadaFerramenta as Chamada, RespostaModelo
+    from app.schemas.ticket import TicketCriar
+    from app.services import ia_service, ticket_service
+
+    andamento = sessao.scalar(select(ColunaKanban).where(ColunaKanban.name == "Em andamento"))
+    luna = ticket_service.criar_ticket(sessao, TicketCriar(title="Paradiso - Luna"))
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Paradiso - Mare"))
+    ticket_service.mover_ticket(sessao, luna.id, coluna_id=andamento.id)
+
+    class EsqueceColuna:
+        def __init__(self):
+            self.vezes = 0
+
+        def gerar(self, historico, declaracoes):
+            self.vezes += 1
+            if self.vezes == 1:
+                return RespostaModelo(chamadas=[Chamada("buscar_demandas", {"busca": "Paradiso"})])
+            return RespostaModelo(texto="ok")
+
+    _, historico = ia_service.conversar(
+        EsqueceColuna(), fabrica_sessao, [], 'Existe "Paradiso" em "Em andamento"?'
+    )
+
+    busca = next(h for h in historico if h.get("nome") == "buscar_demandas")
+    assert [d["titulo"] for d in busca["resultado"]["demandas"]] == ["Paradiso - Luna"]
+    assert "na coluna Em andamento" in busca["resultado"]["frase"]
+    assert "Paradiso - Luna (em Em andamento)" in busca["resultado"]["frase"]

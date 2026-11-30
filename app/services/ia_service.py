@@ -147,6 +147,45 @@ def coluna_citada(texto: str, nomes: list[str]) -> str | None:
     return max(citadas, key=len) if citadas else None
 
 
+def coluna_no_texto(texto: str, nomes: list[str]) -> str | None:
+    """A coluna que a pergunta nomeia, com ou sem pedido de lista.
+
+    Mais estrita que `coluna_citada`: nome de duas palavras precisa vir
+    inteiro ("em andamento"), senão "instalador" casaria com "Instalação
+    marcada" pelo radical. Nome de uma palavra aceita o radical, para
+    "concluídas" achar "Concluído".
+    """
+    normal = _normalizar(texto)
+    citadas = []
+    for nome in nomes:
+        alvo = _normalizar(nome)
+        if not alvo:
+            continue
+        if " " in alvo:
+            achou = re.search(rf"\b{re.escape(alvo)}\b", normal)
+        else:
+            achou = re.search(rf"\b{re.escape(alvo[:7])}", normal)
+        if achou:
+            citadas.append(nome)
+    return max(citadas, key=len) if citadas else None
+
+
+def completar_coluna(argumentos: dict | None, texto: str, nomes: list[str]) -> dict:
+    """Busca sem coluna numa pergunta que nomeia uma: põe a coluna.
+
+    "Existe 'Paradiso' em 'Em andamento'?" — o 2B buscava só "Paradiso",
+    recebia as três Paradiso do quadro e dizia que as três estavam em Em
+    andamento. A coluna escrita pelo usuário vira filtro.
+    """
+    argumentos = dict(argumentos or {})
+    if (argumentos.get("coluna") or "").strip():
+        return argumentos
+    coluna = coluna_no_texto(texto, nomes)
+    if coluna:
+        argumentos["coluna"] = coluna
+    return argumentos
+
+
 def _completar_lista_da_coluna(fabrica_sessao, historico, chamadas, texto_usuario) -> None:
     """Pergunta pede a lista de uma coluna e o modelo só contou: busca a lista.
 
@@ -252,6 +291,10 @@ def conversar(
             for chamada in resposta.chamadas:
                 if chamada.nome == "agenda_da_semana":
                     chamada.argumentos = completar_datas(chamada.argumentos, texto_usuario)
+                elif chamada.nome == "buscar_demandas":
+                    with fabrica_sessao() as sessao:
+                        nomes = [c.name for c in sessao.query(models.ColunaKanban)]
+                    chamada.argumentos = completar_coluna(chamada.argumentos, texto_usuario, nomes)
                 resultado = _executar_ferramenta(
                     fabrica_sessao, chamada.nome, chamada.argumentos
                 )

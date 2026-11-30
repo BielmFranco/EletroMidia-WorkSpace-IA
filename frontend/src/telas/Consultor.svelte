@@ -120,6 +120,19 @@
 
   $effect(() => () => clearTimeout(espera));
 
+  // Contador da espera: no processador a resposta leva 10–20 s, e um número
+  // andando mostra que não travou.
+  let segundos = $state(0);
+  $effect(() => {
+    if (!chat.ocupado) {
+      segundos = 0;
+      return;
+    }
+    const inicio = Date.now();
+    const relogio = setInterval(() => (segundos = Math.floor((Date.now() - inicio) / 1000)), 1000);
+    return () => clearInterval(relogio);
+  });
+
   const local = $derived(motor === "local");
 
   function rolarFim() {
@@ -345,7 +358,11 @@
               <div class="ia-conteudo">
                 <span class="sr-only">{turno.papel === "assistente" ? "Consultor:" : "Você:"}</span>
                 {#if turno.pendente}
-                  <span class="ia-pensando">{local ? "Consultando o banco e pensando aqui na máquina…" : "Consultando o banco…"}</span>
+                  <span class="ia-pensando" role="status">
+                    <span class="ia-girando" aria-hidden="true"></span>
+                    {local ? "Consultando o banco e pensando aqui na máquina" : "Consultando o banco"}
+                    {#if segundos > 0}<span class="ia-segundos">{segundos} s</span>{/if}
+                  </span>
                 {:else if turno.papel === "usuario"}
                   {turno.texto}
                 {:else}
@@ -867,14 +884,38 @@
   }
 
   /* Enquanto a resposta não chega, o texto respira — parado parece travado. */
+  /* Texto parado; só o anel gira. O texto pulsando parecia tela com defeito. */
   .ia-pensando {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     color: var(--text-3);
-    animation: respira 1.4s ease-in-out infinite;
   }
 
-  @keyframes respira {
-    50% {
-      opacity: 0.45;
+  .ia-girando {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    border: 2px solid var(--border-forte);
+    border-top-color: var(--brand);
+    border-radius: 50%;
+    animation: gira 0.9s linear infinite;
+  }
+
+  .ia-segundos {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.8;
+  }
+
+  @keyframes gira {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ia-girando {
+      animation: none;
     }
   }
 

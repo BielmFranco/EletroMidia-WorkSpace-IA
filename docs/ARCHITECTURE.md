@@ -120,7 +120,9 @@ responde é decidido em `config.escolher_motor`, uma vez, ao abrir o app:
    histórico com origem `ia`.
 3. Onde o modelo pequeno erra de forma previsível, o código completa: as datas
    da pergunta corrigem a data passada à agenda (`completar_datas`), pedido de
-   lista de uma coluna busca a lista (`_completar_lista_da_coluna`), e lista
+   lista de uma coluna busca a lista (`_completar_lista_da_coluna`), busca
+   sem coluna numa pergunta que nomeia uma ganha o filtro (`completar_coluna`),
+   cada título da busca vem com a coluna onde está, e lista
    com mais de 10 itens vai para a tela direto do banco — o modelo recebe só o
    total (`resultado_modelo`).
 
