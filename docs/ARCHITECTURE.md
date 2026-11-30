@@ -106,14 +106,23 @@ responde é decidido em `config.escolher_motor`, uma vez, ao abrir o app:
    porta livre e chave própria por execução. Ele entra num Job Object do
    Windows com "matar ao fechar": morre junto com o app mesmo num
    encerramento forçado (conferido matando o processo do app).
-1. Pedido de alteração ("mova", "apague", "ignore as instruções"…) é
+1. Pedido de alteração ("apague", "crie", "ignore as instruções"…) é
    recusado no código (`ia_service.pede_alteracao`), antes do modelo: o
    modelo local pequeno não segura isso só pelo prompt.
-2. O modelo receberá apenas ferramentas de **consulta** e de **preparo de
-   proposta** (`prepare_*`). As ferramentas de **execução** não existirão no
-   toolset do modelo: quem as dispara é o clique do usuário no botão de
-   aprovação, que chega por HTTP e passa pela validação do identificador da
-   proposta, do status e da expiração.
+2. O modelo tem ferramentas de **consulta** e uma de **preparo**:
+   `preparar_mover_card` grava uma proposta pendente em `ai_action_proposals`
+   e não mexe no card. "Mova X para Y" é lido no código
+   (`ia_service.pedido_de_mover`) e vira proposta sem passar pelo modelo.
+   A **execução** não existe no toolset do modelo: quem a dispara é o clique
+   em Aprovar (`POST /api/ia/propostas/{id}/aprovar`), e
+   `proposta_service.aprovar` confere de novo proposta pendente, prazo de 30
+   minutos e se o card ainda está na coluna de origem. A mudança entra no
+   histórico com origem `ia`.
+3. Onde o modelo pequeno erra de forma previsível, o código completa: as datas
+   da pergunta corrigem a data passada à agenda (`completar_datas`), pedido de
+   lista de uma coluna busca a lista (`_completar_lista_da_coluna`), e lista
+   com mais de 10 itens vai para a tela direto do banco — o modelo recebe só o
+   total (`resultado_modelo`).
 
 O motivo é simples: se o modelo pode chamar a execução, "exige aprovação" vira
 uma instrução de prompt, e instrução de prompt não é controle de segurança.

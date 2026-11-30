@@ -18,7 +18,7 @@ assistente de IA estiver desligado, que é como ele nasce.
 | 4 | Kanban com drag-and-drop persistido | **pronta** |
 | 5 | Panorama com dados reais, hoje dentro do Consultor (Dashboard e Analytics saíram em 27/11) | **pronta** |
 | 6 | Integração Gemini (consulta) | **pronta** |
-| 7 | Autonomia híbrida: propostas e aprovação | a fazer |
+| 7 | Autonomia híbrida: propostas e aprovação | em andamento (mover card) |
 | 8 | Testes, backup, segurança | **pronta** |
 | 9 | Executável Windows (PyInstaller) | **pronta** |
 

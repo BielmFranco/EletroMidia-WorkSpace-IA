@@ -37,6 +37,8 @@ Três regras que decidem quase toda discussão de escopo:
 | Panorama com dados reais (hoje no Consultor) | funcionando | verificado na tela |
 | Analytics (lead time, taxa de conclusão) | funcionando | verificado na tela |
 | Consultor Gemini (só consulta) | funciona com chave pessoal | testado ponta a ponta |
+| Consultor: agenda por dia/período, lista de coluna, mover card com aprovação | **novo em 29/11** | testes + modelo local numa cópia dos dados reais; janela instalada não conferida |
+| Nome de instalador padronizado pelo cadastro ("GLEIDSON", "JF" → Gleidson, JF Serviços) | **novo em 29/11** | testes; agenda junta grafias antigas sem reescrever o banco |
 | Cópia de segurança automática + restaurar | **novo em 25/11** | verificado na tela |
 | Lixeira: card excluído volta ou some de vez | **novo em 25/11** | verificado na tela |
 | Instalador, torre e período do serviço | **novo em 25/11** | relatório real importado |
@@ -125,11 +127,10 @@ planilha**. A prévia diz quantos cards mudam de coluna antes do clique.
 
 ### Fase 7 — autonomia com aprovação
 
-É a fase que o projeto ainda não tem: o assistente **propor** uma ação
-(`propor_acao`) e o usuário aprovar com um clique, com o backend executando e
-validando. A arquitetura já foi desenhada para isso (o modelo só tem ferramenta
-de leitura), mas depende da IA funcionar onde o app vai rodar — veja o bloqueio
-abaixo.
+Começou em 29/11 com a primeira ação: **mover card**. O Consultor prepara a
+proposta, a tela mostra Aprovar/Cancelar e só o clique executa, validado no
+backend (`proposta_service`). Criar, editar e apagar continuam fora. Com o
+motor local, não depende mais da API do Gemini no PC corporativo.
 
 ---
 
