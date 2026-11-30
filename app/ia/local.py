@@ -318,7 +318,7 @@ def para_mensagens(historico: list[dict]) -> list[dict]:
                 {
                     "role": "tool",
                     "tool_call_id": ident,
-                    "content": json.dumps(item["resultado"], ensure_ascii=False, default=str),
+                    "content": json.dumps(item.get("resultado_modelo", item["resultado"]), ensure_ascii=False, default=str),
                 }
             )
     return mensagens

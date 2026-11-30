@@ -12,8 +12,9 @@
   // O modelo consulta pelas mesmas funções que desenham o panorama, então a
   // resposta e o número na tela não divergem.
   import { api, postar } from "../lib/api.js";
-  import { irPara, verNaAgenda } from "../lib/estado.svelte.js";
+  import { irPara, verNaAgenda, verNoQuadro } from "../lib/estado.svelte.js";
   import { markdownSeguro } from "../lib/markdown.js";
+  import { chat, decidir, enviarPergunta, novaConversa } from "../lib/consultor.svelte.js";
   import { ROTULO_PRIO, diaDoMes, mesCurto, isoHoje } from "../lib/formato.js";
   import Tile from "../componentes/Tile.svelte";
   import Barras from "../componentes/Barras.svelte";
@@ -25,7 +26,8 @@
     listar_colunas: "colunas",
     buscar_demandas: "busca de demandas",
     panorama_operacao: "panorama",
-    agenda_da_semana: "agenda da semana",
+    agenda_da_semana: "agenda",
+    preparar_mover_card: "preparo de mudança",
   };
 
   // Só perguntas que as consultas do modelo conseguem responder.
@@ -72,11 +74,6 @@
   let nomeModelo = $state(null);
   let carregando = $state(false); // modelo local subindo para a memória
   let espera = null;
-  let turnos = $state([]);
-  let conversa = $state(null);
-  let texto = $state("");
-  let ocupado = $state(false);
-  let erro = $state("");
   let copiado = $state(null);
   let tela = $state(null); // a área que rola, para descer até a resposta
 
@@ -136,6 +133,11 @@
     return ferramentas?.find((f) => f.nome === "resumo_demandas")?.resultado ?? null;
   }
 
+  // Lista longa vem do banco para a tela, não pelo texto do modelo.
+  function listaDe(ferramentas) {
+    return ferramentas?.find((f) => f.resultado?.lista_na_tela)?.resultado ?? null;
+  }
+
   function nomesDe(ferramentas) {
     if (!ferramentas?.length) return "";
     const nomes = [...new Set(ferramentas.map((f) => f.nome))].map(
@@ -145,45 +147,19 @@
   }
 
   async function enviar(mensagem) {
-    const pergunta = (mensagem ?? texto).trim();
-    if (!pergunta || ocupado) return;
-    ocupado = true;
-    erro = "";
-    texto = "";
-
-    turnos = [
-      ...turnos,
-      { papel: "usuario", texto: pergunta },
-      { papel: "assistente", pendente: true },
-    ];
     rolarFim();
-
-    try {
-      const corpo = { texto: pergunta };
-      if (conversa) corpo.conversa_id = conversa;
-      const dados = await postar("/ia/mensagem", corpo);
-      conversa = dados.conversa_id;
-      turnos[turnos.length - 1] = {
-        papel: "assistente",
-        texto: dados.resposta || "",
-        ferramentas: dados.ferramentas ?? [],
-      };
-    } catch (falha) {
-      // Tira o turno vazio: deixar as reticências na tela daria a impressão
-      // de que a resposta ainda está vindo.
-      turnos = turnos.slice(0, -1);
-      erro = `Não foi possível responder: ${falha.message}`;
-    } finally {
-      ocupado = false;
-      rolarFim();
-    }
+    const enviou = await enviarPergunta(mensagem);
+    if (enviou) rolarFim();
   }
 
-  function novaConversa() {
-    turnos = [];
-    conversa = null;
-    erro = "";
+  async function aprovar(turno, sim) {
+    await decidir(turno, sim);
+    // O card andou: o panorama de cima precisa mostrar o quadro novo.
+    if (sim && turno.proposta?.estado === "executada") carregarPainel();
   }
+
+  // Voltando à aba com conversa em andamento, abre já no fim dela.
+  if (chat.turnos.length) rolarFim();
 
   async function copiar(indice, conteudo) {
     try {
@@ -319,8 +295,8 @@
             <i aria-hidden="true"></i>{local ? `Local · ${nomeModelo ?? "modelo"}` : "Gemini · internet"}
           </span>
         {/if}
-        {#if turnos.length}
-          <button class="botao botao-mini botao-discreto" type="button" onclick={novaConversa} disabled={ocupado}>
+        {#if chat.turnos.length}
+          <button class="botao botao-mini botao-discreto" type="button" onclick={novaConversa} disabled={chat.ocupado}>
             Nova conversa
           </button>
         {/if}
@@ -344,7 +320,7 @@
       </div>
     {:else if ligada}
       <div class="ia">
-        {#if turnos.length === 0}
+        {#if chat.turnos.length === 0}
           <p class="ia-abertura">
             Pergunte em português sobre as demandas, a agenda e os alertas. O
             consultor lê o banco e responde; números em cartão vêm direto da
@@ -355,7 +331,7 @@
         {/if}
 
         <div class="ia-mensagens">
-          {#each turnos as turno, i (i)}
+          {#each chat.turnos as turno, i (i)}
             <!-- A sua pergunta num balão à direita, a resposta em texto
                  corrido com a marca ao lado. Quem fala é dito ao leitor de
                  tela, não escrito em cima de cada turno. -->
@@ -402,6 +378,62 @@
                        lib/markdown.js. -->
                   <div class="ia-markdown">{@html markdownSeguro(turno.texto)}</div>
 
+                  {@const lista = listaDe(turno.ferramentas)}
+                  {#if lista}
+                    <div class="ia-lista">
+                      <div class="ia-lista-cabeca">
+                        <span>Direto do banco</span>
+                        <span>
+                          {lista.mostrando === lista.total_encontradas
+                            ? `${lista.total_encontradas} demanda(s)`
+                            : `${lista.mostrando} de ${lista.total_encontradas}`}
+                        </span>
+                      </div>
+                      <ul>
+                        {#each lista.demandas as d (d.id)}
+                          <li>
+                            <button type="button" class="ia-lista-item" title="Ver no quadro" onclick={() => verNoQuadro(d.titulo)}>
+                              <span class="ia-lista-titulo">{d.titulo}</span>
+                              <span class="ia-lista-meta">
+                                {[d.numero && `nº ${d.numero}`, d.coluna, d.instalador, d.instalacao_inicio && curto(d.instalacao_inicio)]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                            </button>
+                          </li>
+                        {/each}
+                      </ul>
+                      {#if lista.mostrando < lista.total_encontradas}
+                        <p class="ia-lista-pe">Mostrando as {lista.mostrando} primeiras. Use os filtros do quadro para ver todas.</p>
+                      {/if}
+                    </div>
+                  {/if}
+
+                  {#if turno.proposta}
+                    {@const p = turno.proposta}
+                    <!-- Proposta do Consultor: nada mudou ainda. O card só anda
+                         no clique em Aprovar, conferido de novo no servidor. -->
+                    <div class="ia-proposta" data-estado={p.estado}>
+                      <div class="ia-proposta-texto">
+                        <span class="ia-proposta-rotulo">Mover card</span>
+                        <strong>{p.card}</strong>{#if p.numero}<span class="ia-proposta-num"> nº {p.numero}</span>{/if}
+                        <span class="ia-proposta-colunas">{p.de} → {p.para}</span>
+                      </div>
+                      {#if p.estado === "pendente" || p.estado === "enviando"}
+                        <div class="ia-proposta-botoes">
+                          <button class="botao botao-mini" type="button" disabled={p.estado === "enviando"} onclick={() => aprovar(turno, false)}>Cancelar</button>
+                          <button class="botao botao-mini botao-primario" type="button" disabled={p.estado === "enviando"} onclick={() => aprovar(turno, true)}>Aprovar</button>
+                        </div>
+                      {:else if p.estado === "executada"}
+                        <span class="ia-proposta-fim ok">Movido para {p.para}</span>
+                      {:else if p.estado === "cancelada"}
+                        <span class="ia-proposta-fim">Cancelado — nada mudou</span>
+                      {:else}
+                        <span class="ia-proposta-fim falhou">Não movido: {p.aviso}</span>
+                      {/if}
+                    </div>
+                  {/if}
+
                   <div class="ia-rodape">
                     <button class="ia-acao" type="button" onclick={() => copiar(i, turno.texto)}>
                       {copiado === i ? "Copiado" : "Copiar"}
@@ -416,14 +448,14 @@
           {/each}
         </div>
 
-        {#if erro}<p class="erro">{erro}</p>{/if}
+        {#if chat.erro}<p class="erro">{chat.erro}</p>{/if}
 
         <!-- As sugestões ficam no fluxo, logo abaixo da abertura: presas ao
              pé, elas cobriam o texto de cima. -->
-        {#if turnos.length === 0}
+        {#if chat.turnos.length === 0}
           <div class="ia-sugestoes">
             {#each SUGESTOES as sugestao (sugestao)}
-              <button class="ia-sugestao" type="button" disabled={ocupado} onclick={() => enviar(sugestao)}>
+              <button class="ia-sugestao" type="button" disabled={chat.ocupado} onclick={() => enviar(sugestao)}>
                 {sugestao}
               </button>
             {/each}
@@ -435,7 +467,7 @@
           <form class="ia-entrada" onsubmit={(e) => { e.preventDefault(); enviar(); }}>
             <input
               type="text"
-              bind:value={texto}
+              bind:value={chat.texto}
               placeholder="Pergunte sobre demandas, agenda ou alertas…"
               aria-label="Pergunta para o consultor"
               autocomplete="off"
@@ -443,7 +475,7 @@
             <button
               class="ia-enviar"
               type="submit"
-              disabled={ocupado || !texto.trim()}
+              disabled={chat.ocupado || !chat.texto.trim()}
               aria-label="Enviar"
               title="Enviar"
             >
@@ -935,6 +967,134 @@
   .ia-ferramentas {
     font-size: var(--t-sm);
     color: var(--text-3);
+  }
+
+  /* Lista vinda do banco: linhas finas, clicáveis, rolando dentro do bloco
+     para 50 itens não empurrarem a conversa para fora da tela. */
+  .ia-lista {
+    margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--raio);
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+
+  .ia-lista-cabeca {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 12px;
+    font-size: var(--t-sm);
+    color: var(--text-3);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .ia-lista ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  .ia-lista-item {
+    appearance: none;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 7px 12px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .ia-lista li:last-child .ia-lista-item {
+    border-bottom: 0;
+  }
+
+  .ia-lista-item:hover {
+    background: var(--hover);
+  }
+
+  .ia-lista-titulo {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ia-lista-meta {
+    flex-shrink: 0;
+    font-size: var(--t-sm);
+    color: var(--text-3);
+  }
+
+  .ia-lista-pe {
+    margin: 0;
+    padding: 8px 12px;
+    font-size: var(--t-sm);
+    color: var(--text-3);
+    border-top: 1px solid var(--border);
+  }
+
+  /* Proposta à espera do clique: borda da marca enquanto pendente, neutra
+     depois de decidida — o que ainda pede ação salta, o resto assenta. */
+  .ia-proposta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--brand-linha);
+    border-left: 3px solid var(--brand-forte);
+    border-radius: var(--raio);
+    background: var(--surface-2);
+  }
+
+  .ia-proposta:not([data-estado="pendente"]):not([data-estado="enviando"]) {
+    border-color: var(--border);
+  }
+
+  .ia-proposta-texto {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .ia-proposta-rotulo {
+    font-size: var(--t-sm);
+    color: var(--text-3);
+  }
+
+  .ia-proposta-num,
+  .ia-proposta-colunas {
+    color: var(--text-2);
+    font-size: var(--t-sm);
+  }
+
+  .ia-proposta-botoes {
+    display: flex;
+    gap: 8px;
+  }
+
+  .ia-proposta-fim {
+    font-size: var(--t-sm);
+    color: var(--text-3);
+  }
+
+  .ia-proposta-fim.ok {
+    color: var(--green);
+  }
+
+  .ia-proposta-fim.falhou {
+    color: var(--red);
   }
 
   /* O pé fica preso ao fim da área que rola. O degradê apaga a conversa que
