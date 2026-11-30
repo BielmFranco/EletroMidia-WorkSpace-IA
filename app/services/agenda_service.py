@@ -101,7 +101,11 @@ def instaladores(sessao: Session) -> list[dict]:
     O cadastro entra mesmo sem obra nenhuma: a operação escolhe o instalador
     antes de existir obra marcada para ele, e o select vazio não deixaria.
     """
-    contagem = {item["nome"]: item["obras"] for item in _distintos(sessao, Ticket.installer)}
+    cadastro = instalador_service.nomes(sessao)
+    contagem: dict[str, int] = {}
+    for item in _distintos(sessao, Ticket.installer):
+        nome = instalador_service.canonico(item["nome"], cadastro)
+        contagem[nome] = contagem.get(nome, 0) + item["obras"]
     lista = [
         {"nome": nome, "obras": contagem.pop(nome, 0)}
         for nome in instalador_service.nomes(sessao)
@@ -164,7 +168,7 @@ def agenda(
     # deixaria de fora.
     consulta = select(Ticket).where(
         _vivos(),
-        Ticket.installer == instalador,
+        Ticket.installer.in_(instalador_service.variantes(sessao, instalador)),
         Ticket.start_date.is_not(None),
         Ticket.end_date.is_not(None),
         Ticket.start_date <= ate,
@@ -192,7 +196,7 @@ def agenda(
         .select_from(Ticket)
         .where(
             _vivos(),
-            Ticket.installer == instalador,
+            Ticket.installer.in_(instalador_service.variantes(sessao, instalador)),
             Ticket.start_date.is_(None),
         )
     )
@@ -252,7 +256,7 @@ def semana(
         Ticket.end_date >= comeco,
     ]
     if instalador:
-        filtros.append(Ticket.installer == instalador)
+        filtros.append(Ticket.installer.in_(instalador_service.variantes(sessao, instalador)))
     if empresa:
         filtros.append(Ticket.assignee == empresa)
 
@@ -262,9 +266,14 @@ def semana(
     campo = "installer" if agrupar == "instalador" else "assignee"
     vazio = ROTULO_SEM_INSTALADOR if agrupar == "instalador" else ROTULO_SEM_EMPRESA
 
+    # Grafias antigas ("GLEIDSON", "JF") caem na linha do nome cadastrado.
+    cadastro = instalador_service.nomes(sessao) if agrupar == "instalador" else []
     por_linha: dict[str, list[Ticket]] = {}
     for obra in obras:
-        por_linha.setdefault(getattr(obra, campo) or vazio, []).append(obra)
+        nome = getattr(obra, campo)
+        if nome and cadastro:
+            nome = instalador_service.canonico(nome, cadastro)
+        por_linha.setdefault(nome or vazio, []).append(obra)
 
     # Instalador cadastrado ganha a linha dele mesmo sem obra na semana. É ela
     # que mostra "sem obra registrada" de cada pessoa — quem monta a agenda

@@ -22,7 +22,7 @@ from app.database import models
 from app.database.models import OrigemAlteracao, Ticket
 from app.importacao.normalizacao import data_do_titulo
 from app.schemas.ticket import TicketCriar, TicketEditar
-from app.services import kanban_service
+from app.services import instalador_service, kanban_service
 
 # Rótulos de ação no histórico. Constantes, para não divergir entre chamadas.
 log = logging.getLogger(__name__)
@@ -119,7 +119,7 @@ def criar_ticket(
         due_date=dados.due_date,
         assignee=dados.assignee,
         category=dados.category,
-        installer=dados.installer,
+        installer=instalador_service.padronizar(sessao, dados.installer),
         tower=dados.tower,
         state=dados.state,
         start_date=dados.start_date,
@@ -172,6 +172,10 @@ def editar_ticket(
     """
     ticket = obter_ticket(sessao, ticket_id)
     mudancas = dados.model_dump(exclude_unset=True)
+    if "installer" in mudancas:
+        # "GLEIDSON" ou "JF" gravam como o nome do cadastro: uma pessoa, uma
+        # linha na agenda. Vale também para a importação, que passa por aqui.
+        mudancas["installer"] = instalador_service.padronizar(sessao, mudancas["installer"])
     data_mudou = False
 
     for campo, novo in mudancas.items():

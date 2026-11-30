@@ -12,6 +12,7 @@ nome só da lista de escolha.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -71,6 +72,54 @@ def remover(sessao: Session, instalador_id: int) -> int:
     sessao.delete(instalador)
     sessao.commit()
     return int(nos_cards or 0)
+
+
+def _chave(nome: str) -> str:
+    sem_acento = unicodedata.normalize("NFKD", nome or "").encode("ascii", "ignore").decode()
+    return " ".join(sem_acento.lower().split())
+
+
+def canonico(nome: str | None, cadastrados: list[str]) -> str | None:
+    """O nome do cadastro que este texto quer dizer; sem correspondência, ele mesmo.
+
+    "GLEIDSON" e "gleidson" são o Gleidson cadastrado (só caixa e acento
+    mudam). "JF" é o "JF Serviços" quando ele é o ÚNICO cadastrado que começa
+    com "JF " — com dois candidatos, não adivinha. Sem isso, cada grafia virava
+    uma linha na agenda e as obras da mesma pessoa se dividiam.
+    """
+    if nome is None:
+        return None
+    limpo = " ".join(nome.split())
+    chave = _chave(limpo)
+    if not chave:
+        return limpo or None
+    for cadastrado in cadastrados:
+        if _chave(cadastrado) == chave:
+            return cadastrado
+    por_sigla = [c for c in cadastrados if _chave(c).startswith(chave + " ")]
+    if len(por_sigla) == 1:
+        return por_sigla[0]
+    return limpo
+
+
+def padronizar(sessao: Session, nome: str | None) -> str | None:
+    """`canonico` contra o cadastro atual. Usado ao salvar e ao importar card."""
+    return canonico(nome, nomes(sessao))
+
+
+def variantes(sessao: Session, nome: str) -> list[str]:
+    """Todas as grafias gravadas nos cards que querem dizer este instalador.
+
+    Card salvo antes da padronização pode ter "GLEIDSON"; o filtro por
+    "Gleidson" precisa achá-lo também.
+    """
+    cadastrados = nomes(sessao)
+    alvo = _chave(canonico(nome, cadastrados) or "")
+    gravados = sessao.scalars(
+        select(Ticket.installer).where(Ticket.installer.is_not(None)).distinct()
+    )
+    achados = [g for g in gravados if _chave(canonico(g, cadastrados) or "") == alvo]
+    return achados or [nome]
 
 
 def opcoes(sessao: Session, digitados: list[str]) -> list[str]:
