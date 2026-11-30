@@ -43,7 +43,7 @@
          seção, e a altura vai para o conteúdo. -->
     <header class="topbar">
       <nav class="trilha" aria-label="Você está em">
-        <span class="trilha-raiz">Eletromidia</span>
+        <span class="trilha-raiz"><span class="trilha-ponto" aria-hidden="true"></span>Eletromidia</span>
         <span class="trilha-sep" aria-hidden="true">/</span>
         <span class="trilha-atual">
           <Icone nome={app.view} tamanho={15} />
@@ -107,8 +107,50 @@
     gap: 14px;
   }
 
+  /* O nome da empresa é a marca, não um degrau apagado da trilha: caixa
+     alta espaçada, peso forte e o laranja legível do tema (--brand-ink tem
+     4,5:1 nos dois temas), com um ponto de sinal antes. */
   .trilha-raiz {
-    color: var(--text-3);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: none;
+    padding: 3px 10px 3px 8px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--brand-ink);
+    font-size: var(--t-sm, 12px);
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    line-height: 1.2;
+  }
+
+  .trilha-ponto {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--brand);
+    box-shadow: 0 0 0 3px var(--brand-soft);
+  }
+
+  /* Janela estreita: fica o selo com o nome, a seção encolhe primeiro. */
+  .trilha-atual {
+    min-width: 0;
+  }
+
+  .trilha-atual h1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 640px) {
+    .trilha-raiz {
+      padding: 3px 8px;
+      letter-spacing: 0.06em;
+    }
   }
 
   .trilha-sep {
