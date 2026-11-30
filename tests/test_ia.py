@@ -211,7 +211,7 @@ def test_buscar_por_coluna_sem_acento(sessao) -> None:
     achado = ferramentas.buscar_demandas(sessao, coluna="concluido")
 
     assert [d["titulo"] for d in achado["demandas"]] == ["Obra pronta"]
-    assert achado["frase"] == "1 demanda(s) encontrada(s): Obra pronta."
+    assert achado["frase"] == "1 demanda(s) encontrada(s) na coluna Concluído: Obra pronta (em Concluído)."
     assert "erro" in ferramentas.buscar_demandas(sessao, coluna="inexistente")
 
 

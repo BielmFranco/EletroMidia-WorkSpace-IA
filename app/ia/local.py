@@ -230,6 +230,9 @@ class ServidorLlama:
                 # chamada de ferramentas funcionar no llama-server.
                 "--jinja",
                 "--no-webui",
+                # Um usuário, um atendimento: com vários, o servidor espalha os
+                # pedidos e pode não reaproveitar as instruções já lidas.
+                "-np", "1",
             ]
             log.info("Subindo o modelo local %s", self.modelo.name)
             self._processo = subprocess.Popen(
@@ -358,6 +361,7 @@ class ModeloLocal:
     def __init__(self, config: Configuracao) -> None:
         self._config = config
         self._servidor: ServidorLlama | None = None
+        self._instrucoes_lidas = False
 
     @property
     def pasta(self) -> Path:
@@ -386,15 +390,33 @@ class ModeloLocal:
         def subir() -> None:
             try:
                 self._obter_servidor().garantir()
+                self._ler_instrucoes()
             except Exception:
                 log.warning("Aquecimento do modelo local falhou", exc_info=True)
 
         threading.Thread(target=subir, name="aquecer-modelo-local", daemon=True).start()
 
+    def _ler_instrucoes(self) -> None:
+        """Faz o modelo ler as instruções e as ferramentas antes da 1ª pergunta.
+
+        Medido no PC de casa: a primeira pergunta gastava 29 dos 31 s lendo
+        esse começo (≈1.500 tokens), que é igual em toda pergunta; as seguintes
+        reaproveitavam a leitura e saíam em ~3 s. Um pedido de uma palavra ao
+        carregar deixa essa leitura guardada, e a primeira pergunta de verdade
+        já sai no tempo das outras.
+        """
+        from app.ia import ferramentas  # aqui: evita importar serviços no topo
+
+        self._pedir([{"papel": "usuario", "texto": "oi"}], ferramentas.DECLARACOES, max_tokens=1)
+        self._instrucoes_lidas = True
+
     def pronto(self) -> bool:
-        return self._servidor is not None and self._servidor.pronto
+        return self._servidor is not None and self._servidor.pronto and self._instrucoes_lidas
 
     def gerar(self, historico: list[dict], declaracoes: list[dict]) -> RespostaModelo:
+        return ler_resposta(self._pedir(historico, declaracoes))
+
+    def _pedir(self, historico: list[dict], declaracoes: list[dict], *, max_tokens: int | None = None) -> dict:
         servidor = self._obter_servidor()
         servidor.garantir()
         corpo = {
@@ -405,6 +427,8 @@ class ModeloLocal:
             # isso multiplica o tempo; as consultas aqui são diretas.
             "chat_template_kwargs": {"enable_thinking": False},
         }
+        if max_tokens is not None:
+            corpo["max_tokens"] = max_tokens
         pedido = urllib.request.Request(
             f"{servidor.url}/v1/chat/completions",
             data=json.dumps(corpo, ensure_ascii=False).encode("utf-8"),
@@ -420,4 +444,4 @@ class ModeloLocal:
         except urllib.error.HTTPError as erro:
             log.warning("Modelo local recusou o pedido: HTTP %s", erro.code)
             raise RuntimeError("O modelo local recusou o pedido.") from erro
-        return ler_resposta(dados)
+        return dados
