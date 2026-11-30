@@ -40,15 +40,18 @@ def _auth(token):
 # --- Ferramentas (só leitura) ----------------------------------------------
 
 
-def test_ferramentas_sao_so_leitura() -> None:
-    # Nenhuma ferramenta de escrita exposta ao modelo nesta fase.
+def test_ferramentas_so_leem_ou_preparam() -> None:
+    # O modelo nunca executa: só consultas e uma ferramenta de *preparo*.
+    # Nada de executar_* ao alcance dele — quem executa é o clique (rota).
     assert set(ferramentas.FERRAMENTAS) == {
         "resumo_demandas",
         "listar_colunas",
         "buscar_demandas",
         "panorama_operacao",
         "agenda_da_semana",
+        "preparar_mover_card",
     }
+    assert not any(n.startswith(("executar", "aprovar", "mover")) for n in ferramentas.FERRAMENTAS)
 
 
 def test_toda_ferramenta_tem_declaracao_e_vice_versa() -> None:
@@ -80,6 +83,136 @@ def test_agenda_da_semana_traz_disponiveis(sessao) -> None:
     linha = next(l for l in agenda["linhas"] if l["nome"] == "Gleidson")
     assert linha["obras_na_semana"] == 0
     assert all("Gleidson" in d["disponiveis"] for d in agenda["dias"])
+
+
+def test_interpretar_data_poe_o_ano_certo() -> None:
+    from datetime import date
+
+    hoje = date(2026, 11, 29)
+    ler = ferramentas.interpretar_data
+
+    assert ler("16/12", hoje) == date(2026, 12, 16)
+    assert ler("2026-12-16", hoje) == date(2026, 12, 16)
+    assert ler("05/01", hoje) == date(2027, 1, 5)  # janeiro que vem
+    assert ler("10/11", hoje) == date(2026, 11, 10)  # passou há pouco: este ano
+    assert ler("16/12/26", hoje) == date(2026, 12, 16)
+    assert ler("31/02", hoje) is None
+    assert ler("amanhã", hoje) is None
+
+
+def test_agenda_de_outra_semana_destaca_o_dia(sessao) -> None:
+    """Bug visto na tela: "tem obra dia 16/12?" consultava a semana atual e
+    respondia que não. Com a data, a semana certa vem e o dia vem pronto."""
+    from datetime import date
+
+    ticket_service.criar_ticket(
+        sessao,
+        TicketCriar(
+            title="Acacia - Bloco A",
+            installer="Gleidson",
+            start_date=date(2026, 12, 16),
+            end_date=date(2026, 12, 16),
+        ),
+    )
+
+    agenda = ferramentas.agenda_da_semana(sessao, data="2026-12-16")
+
+    assert agenda["de"] == "2026-12-14"
+    assert agenda["dia_pedido"]["obras"] == ["Acacia - Bloco A (Gleidson)"]
+    assert agenda["dia_pedido"]["frase"] == "16/12/2026 (quarta): 1 obra(s): Acacia - Bloco A (Gleidson)."
+    vazio = ferramentas.agenda_da_semana(sessao, data="2026-12-17")["dia_pedido"]
+    assert vazio["total_obras"] == 0
+    assert "erro" in ferramentas.agenda_da_semana(sessao, data="31/02")
+    assert "dia_pedido" not in ferramentas.agenda_da_semana(sessao)
+
+
+def test_agenda_por_periodo_atravessa_semanas(sessao) -> None:
+    """Bug visto na tela: "do dia 10/12 ao 16/12" via só a semana do dia 10 e
+    dizia "sem obra" no dia 16, que tinha obra."""
+    from datetime import date
+
+    for titulo, dia, quem in [
+        ("Silo Libanes", date(2026, 12, 10), "Gleidson"),
+        ("Massape", date(2026, 12, 16), "JF"),
+    ]:
+        ticket_service.criar_ticket(
+            sessao, TicketCriar(title=titulo, installer=quem, start_date=dia, end_date=dia)
+        )
+
+    periodo = ferramentas.agenda_da_semana(sessao, data="10/12/2026", ate="16/12/2026")["periodo"]
+
+    assert periodo["total_obras"] == 2
+    assert len(periodo["frases"]) == 7
+    assert periodo["frases"][0] == "10/12/2026 (quinta): 1 obra(s): Silo Libanes (Gleidson)."
+    assert periodo["frases"][-1] == "16/12/2026 (quarta): 1 obra(s): Massape (JF)."
+    assert periodo["frases"][1] == "11/12/2026 (sexta): nenhuma obra registrada."
+    longo = ferramentas.agenda_da_semana(sessao, data="01/01/2027", ate="01/03/2027")
+    assert "erro" in longo
+
+
+def test_varios_dias_numa_chamada(sessao) -> None:
+    from datetime import date
+
+    ticket_service.criar_ticket(
+        sessao,
+        TicketCriar(title="Silo", installer="Gleidson", start_date=date(2026, 12, 10), end_date=date(2026, 12, 10)),
+    )
+
+    agenda = ferramentas.agenda_da_semana(sessao, data="10/12/2026, 12/12/2026")
+
+    assert agenda["dias_pedidos"] == [
+        "10/12/2026 (quinta): 1 obra(s): Silo (Gleidson).",
+        "12/12/2026 (sábado): nenhuma obra registrada.",
+    ]
+
+
+def test_colunas_curtas_trazem_os_titulos(sessao) -> None:
+    from app.services import kanban_service
+
+    feito = ticket_service.criar_ticket(sessao, TicketCriar(title="Obra pronta"))
+    ticket_service.mover_ticket(sessao, feito.id, coluna_id=kanban_service.coluna_final(sessao).id)
+
+    colunas = {c["coluna"]: c for c in ferramentas.listar_colunas(sessao)}
+
+    assert colunas["Concluído"]["obras"] == ["Obra pronta"]
+    assert "obras" not in colunas["A fazer"]  # vazia: só a contagem
+
+
+def test_coluna_longa_vem_inteira_e_vai_para_a_tela(sessao) -> None:
+    """30 cards no Concluído: vem tudo (até 50) mesmo o modelo pedindo 10, e
+    a lista é marcada para a tela — o modelo só diz o total."""
+    from app.services import kanban_service
+
+    final = kanban_service.coluna_final(sessao).id
+    for i in range(30):
+        t = ticket_service.criar_ticket(sessao, TicketCriar(title=f"Obra {i:02d}"))
+        ticket_service.mover_ticket(sessao, t.id, coluna_id=final)
+
+    achado = ferramentas.buscar_demandas(sessao, coluna="Concluído", limite=10)
+
+    assert achado["total_encontradas"] == 30
+    assert achado["mostrando"] == 30
+    assert achado["lista_na_tela"] is True
+    assert "Obra 00" not in achado["frase"]  # o modelo não recebe a lista para ditar
+    assert set(achado["demandas"][0]) == {
+        "id", "titulo", "numero", "coluna", "responsavel", "instalador", "instalacao_inicio",
+    }
+    colunas = {c["coluna"]: c for c in ferramentas.listar_colunas(sessao)}
+    assert "obras" not in colunas["Concluído"]  # longa: só a contagem
+
+
+def test_buscar_por_coluna_sem_acento(sessao) -> None:
+    from app.services import kanban_service
+
+    feito = ticket_service.criar_ticket(sessao, TicketCriar(title="Obra pronta"))
+    ticket_service.criar_ticket(sessao, TicketCriar(title="Obra parada"))
+    ticket_service.mover_ticket(sessao, feito.id, coluna_id=kanban_service.coluna_final(sessao).id)
+
+    achado = ferramentas.buscar_demandas(sessao, coluna="concluido")
+
+    assert [d["titulo"] for d in achado["demandas"]] == ["Obra pronta"]
+    assert achado["frase"] == "1 demanda(s) encontrada(s): Obra pronta."
+    assert "erro" in ferramentas.buscar_demandas(sessao, coluna="inexistente")
 
 
 def test_buscar_sem_data_e_por_instalador(sessao) -> None:

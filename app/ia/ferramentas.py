@@ -9,15 +9,26 @@ Só leitura: é o que garante que, nesta fase, o assistente não muda nada.
 
 from __future__ import annotations
 
+import re
+import unicodedata
+from datetime import date, timedelta
 from typing import Callable
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.database.models import ColunaKanban, Prioridade, Ticket
-from app.services import agenda_service, dashboard_service, painel_service
+from app.services import (
+    agenda_service,
+    dashboard_service,
+    instalador_service,
+    painel_service,
+    proposta_service,
+)
 
 LIMITE_BUSCA = 50
+# Acima disto a lista vai para a tela, não para o texto do modelo.
+LISTA_NO_TEXTO = 10
 
 
 def resumo_demandas(sessao: Session) -> dict:
@@ -25,9 +36,31 @@ def resumo_demandas(sessao: Session) -> dict:
     return dashboard_service.resumo(sessao)
 
 
+LISTA_CURTA = LISTA_NO_TEXTO
+
+
 def listar_colunas(sessao: Session) -> list[dict]:
-    """Colunas do quadro com a contagem de demandas em cada uma."""
-    return dashboard_service.resumo(sessao)["por_coluna"]
+    """Colunas do quadro com a contagem — e os títulos, quando a coluna é curta.
+
+    "O que está em Concluído?" caía aqui e o modelo só tinha o número para
+    dizer. Coluna de até 10 cards já vem com os títulos; a longa (o Backlog
+    com dezenas) fica só na contagem, para não encher a resposta.
+    """
+    colunas = dashboard_service.resumo(sessao)["por_coluna"]
+    nome_da_coluna = {c.id: c.name for c in sessao.scalars(select(ColunaKanban))}
+    titulos: dict[str, list[str]] = {}
+    for ticket in sessao.scalars(
+        select(Ticket).where(Ticket.excluido_em.is_(None)).order_by(Ticket.position)
+    ):
+        titulos.setdefault(nome_da_coluna.get(ticket.status_id), []).append(ticket.title)
+    saida = []
+    for coluna in colunas:
+        item = dict(coluna)
+        nomes = titulos.get(coluna["coluna"], [])
+        if 0 < len(nomes) <= LISTA_CURTA:
+            item["obras"] = nomes
+        saida.append(item)
+    return saida
 
 
 NUMEROS_PANORAMA = (
@@ -69,8 +102,106 @@ def panorama_operacao(sessao: Session) -> dict:
     return {"frases": frases, "numeros": numeros}
 
 
-def agenda_da_semana(sessao: Session, *, agrupar: str = "instalador") -> dict:
-    """A semana atual por instalador (ou empresa): carga e dias disponíveis.
+_DATA_ISO = re.compile(r"^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$")
+_DATA_BR = re.compile(r"^\s*(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?\s*$")
+
+
+def interpretar_data(texto: object, hoje: date) -> date | None:
+    """Lê a data que o modelo mandou: 2026-12-16, 16/12/2026 ou só 16/12.
+
+    Sem ano, vale a próxima ocorrência: em dezembro, "05/01" é janeiro que vem.
+    Um dia que passou há pouco (até seis meses) fica neste ano, para "como foi
+    a semana de 10/11?" não pular para o ano seguinte. O ano sai daqui, não do
+    modelo — o modelo pequeno não sabe em que ano está.
+    """
+    if not isinstance(texto, str) or not texto.strip():
+        return None
+    try:
+        if achado := _DATA_ISO.match(texto):
+            ano, mes, dia = (int(g) for g in achado.groups())
+            return date(ano, mes, dia)
+        if achado := _DATA_BR.match(texto):
+            dia, mes, ano_txt = achado.groups()
+            if ano_txt:
+                ano = int(ano_txt)
+                return date(ano + 2000 if ano < 100 else ano, int(mes), int(dia))
+            candidata = date(hoje.year, int(mes), int(dia))
+            if (hoje - candidata).days > 183:
+                candidata = date(hoje.year + 1, int(mes), int(dia))
+            return candidata
+    except ValueError:
+        return None  # 31/02 e afins
+    return None
+
+
+MAX_DIAS_PERIODO = 31
+_TRECHOS_DATA = re.compile(r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?")
+
+
+def _sem_acento(texto: str) -> str:
+    return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower().strip()
+
+
+def _obras_por_dia(sessao: Session, inicio: date, fim: date) -> list[dict]:
+    """Cada dia do período com as obras marcadas, já em frase.
+
+    Direto do banco e não da grade semanal: "de 10/12 a 16/12" atravessa duas
+    semanas, e o modelo, vendo só a primeira, dizia "sem obra" para os dias
+    que não tinha visto.
+    """
+    obras = list(
+        sessao.scalars(
+            select(Ticket)
+            .where(
+                Ticket.excluido_em.is_(None),
+                Ticket.start_date.is_not(None),
+                Ticket.start_date <= fim,
+                func.coalesce(Ticket.end_date, Ticket.start_date) >= inicio,
+            )
+            .order_by(Ticket.start_date, Ticket.title)
+        )
+    )
+    dias = []
+    dia = inicio
+    while dia <= fim:
+        do_dia = [
+            f"{o.title} ({o.installer or 'sem instalador'})"
+            for o in obras
+            if o.start_date <= dia <= (o.end_date or o.start_date)
+        ]
+        rotulo = f"{dia:%d/%m/%Y} ({_SEMANA[dia.weekday()]})"
+        dias.append(
+            {
+                "data": dia.isoformat(),
+                "total_obras": len(do_dia),
+                "obras": do_dia,
+                "frase": (
+                    f"{rotulo}: {len(do_dia)} obra(s): {'; '.join(do_dia)}."
+                    if do_dia
+                    else f"{rotulo}: nenhuma obra registrada."
+                ),
+            }
+        )
+        dia += timedelta(days=1)
+    return dias
+
+
+_SEMANA = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+
+
+def agenda_da_semana(
+    sessao: Session,
+    *,
+    agrupar: str = "instalador",
+    data: str | None = None,
+    ate: str | None = None,
+) -> dict:
+    """A semana por instalador (ou empresa): carga e dias disponíveis.
+
+    Sem `data`, a semana atual; com ela, a semana que contém aquele dia — e o
+    dia pedido vem destacado em `dia_pedido`, para "tem obra dia 16/12?" ter a
+    resposta pronta em vez de o modelo procurar na grade. Com `data` e `ate`,
+    `periodo` traz cada dia do intervalo (até 31), mesmo cruzando semanas.
 
     Enxuta de propósito — só o que responde "quem está ocupado, quem está
     livre e em que dia". As obras de cada dia vão pelo título, sem os campos
@@ -78,8 +209,46 @@ def agenda_da_semana(sessao: Session, *, agrupar: str = "instalador") -> dict:
     """
     if agrupar not in ("instalador", "empresa"):
         agrupar = "instalador"
-    dados = agenda_service.semana(sessao, agrupar=agrupar)
+    hoje = date.today()
+    # "10/12 e 12/12" numa chamada só: cada dia citado vem com a sua frase.
+    trechos = _TRECHOS_DATA.findall(data) if isinstance(data, str) else []
+    if len(trechos) > 1 and not ate:
+        dias_citados = [interpretar_data(t, hoje) for t in trechos[:MAX_DIAS_PERIODO]]
+        if None in dias_citados:
+            return {"erro": f"Data não reconhecida em {data!r}. Use 16/12 ou 2026-12-16."}
+        data = trechos[0]
+    else:
+        dias_citados = []
+    pedido = interpretar_data(data, hoje)
+    if data and pedido is None:
+        return {"erro": f"Data não reconhecida: {data!r}. Use 16/12 ou 2026-12-16."}
+    final = interpretar_data(ate, pedido or hoje)
+    if ate and final is None:
+        return {"erro": f"Data não reconhecida: {ate!r}. Use 16/12 ou 2026-12-16."}
+    extra: dict = {}
+    if pedido and final and final != pedido:
+        inicio, fim = sorted((pedido, final))
+        if (fim - inicio).days >= MAX_DIAS_PERIODO:
+            return {"erro": f"Período longo demais: até {MAX_DIAS_PERIODO} dias por consulta."}
+        dias = _obras_por_dia(sessao, inicio, fim)
+        extra["periodo"] = {
+            "de": inicio.isoformat(),
+            "ate": fim.isoformat(),
+            "total_obras": len({o for d in dias for o in d["obras"]}),
+            "frases": [d["frase"] for d in dias],
+        }
+    elif dias_citados:
+        extra["dias_pedidos"] = [_obras_por_dia(sessao, d, d)[0]["frase"] for d in dias_citados]
+    elif pedido:
+        extra["dia_pedido"] = _obras_por_dia(sessao, pedido, pedido)[0]
+    if "periodo" in extra or "dias_pedidos" in extra:
+        # A resposta já está nas frases. A grade da semana junto dobrava o
+        # texto que o modelo local lê (≈60 s por pergunta) e o fazia misturar
+        # os dias da grade com os do período.
+        return extra
+    dados = agenda_service.semana(sessao, agrupar=agrupar, de=pedido)
     return {
+        **extra,
         "de": dados["de"],
         "ate": dados["ate"],
         "agrupado_por": agrupar,
@@ -114,15 +283,28 @@ def buscar_demandas(
     prioridade: str | None = None,
     instalador: str | None = None,
     sem_data: bool = False,
+    coluna: str | None = None,
     limite: int = 10,
 ) -> dict:
-    """Busca demandas por texto, prioridade, instalador ou falta de data.
+    """Busca demandas por texto, prioridade, instalador, coluna ou falta de data.
 
     Devolve no máximo `limite`.
     """
     filtros = [Ticket.excluido_em.is_(None)]
+    if coluna and coluna.strip():
+        # "concluido" tem que achar "Concluído": compara sem acento e sem caixa.
+        alvo = _sem_acento(coluna)
+        ids = [
+            c.id
+            for c in sessao.scalars(select(ColunaKanban))
+            if alvo in _sem_acento(c.name) or _sem_acento(c.name) in alvo
+        ]
+        if not ids:
+            nomes_colunas = ", ".join(c.name for c in sessao.scalars(select(ColunaKanban)))
+            return {"erro": f"Não há coluna '{coluna}'. Colunas: {nomes_colunas}."}
+        filtros.append(Ticket.status_id.in_(ids))
     if instalador and instalador.strip():
-        filtros.append(Ticket.installer.ilike(instalador.strip()))
+        filtros.append(Ticket.installer.in_(instalador_service.variantes(sessao, instalador.strip())))
     if sem_data:
         filtros.append(Ticket.start_date.is_(None))
     if busca and busca.strip():
@@ -141,10 +323,15 @@ def buscar_demandas(
         except ValueError:
             pass  # prioridade inválida: ignora o filtro
 
-    try:
-        teto = max(1, min(int(limite), LIMITE_BUSCA))
-    except (TypeError, ValueError):
-        teto = 10
+    if coluna and coluna.strip():
+        # "O que está em Concluído?" quer a coluna inteira, não uma página: o
+        # modelo pequeno quase nunca pede mais que o padrão sozinho.
+        teto = LIMITE_BUSCA
+    else:
+        try:
+            teto = max(1, min(int(limite), LIMITE_BUSCA))
+        except (TypeError, ValueError):
+            teto = 10
 
     nomes = {c.id: c.name for c in sessao.scalars(select(ColunaKanban))}
     total = sessao.scalar(select(func.count()).select_from(Ticket).where(*filtros)) or 0
@@ -169,7 +356,47 @@ def buscar_demandas(
         }
         for t in tickets
     ]
-    return {"total_encontradas": total, "mostrando": len(demandas), "demandas": demandas}
+    if len(demandas) > LISTA_NO_TEXTO:
+        # Lista longa vai para a tela direto do banco, não pelo texto do
+        # modelo: escrever 30 linhas no processador leva minutos (o 4B estourou
+        # 4 min numa lista de 54) e é onde ele pula ou inventa item. O modelo
+        # recebe só o essencial de cada uma e diz o total.
+        compactas = [
+            {k: d[k] for k in ("id", "titulo", "numero", "coluna", "responsavel", "instalador", "instalacao_inicio")}
+            for d in demandas
+        ]
+        resto = f" (mostrando as {len(demandas)} primeiras)" if len(demandas) < total else ""
+        return {
+            "total_encontradas": total,
+            "mostrando": len(demandas),
+            "lista_na_tela": True,
+            "frase": (
+                f"{total} demanda(s) encontrada(s){resto}. A lista aparece logo "
+                "abaixo da resposta, direto do banco."
+            ),
+            "demandas": compactas,
+        }
+    titulos = "; ".join(d["titulo"] for d in demandas)
+    frase = (
+        f"{total} demanda(s) encontrada(s)"
+        + (f", mostrando {len(demandas)}" if len(demandas) < total else "")
+        + (f": {titulos}." if demandas else ".")
+    )
+    return {
+        "total_encontradas": total,
+        "mostrando": len(demandas),
+        "frase": frase,
+        "demandas": demandas,
+    }
+
+
+def preparar_mover_card(sessao: Session, *, card: str = "", coluna: str = "") -> dict:
+    """Prepara (não executa) a mudança de coluna de um card.
+
+    Grava uma proposta pendente; o card só anda quando o usuário clica em
+    Aprovar na tela, e o backend confere tudo de novo nessa hora.
+    """
+    return proposta_service.preparar_mover(sessao, card=card, coluna=coluna)
 
 
 # Ligação nome -> função. Só leitura.
@@ -179,6 +406,7 @@ FERRAMENTAS: dict[str, Callable[..., object]] = {
     "buscar_demandas": buscar_demandas,
     "panorama_operacao": panorama_operacao,
     "agenda_da_semana": agenda_da_semana,
+    "preparar_mover_card": preparar_mover_card,
 }
 
 # Descrição das ferramentas para o modelo (function-calling).
@@ -193,7 +421,12 @@ DECLARACOES: list[dict] = [
     },
     {
         "name": "listar_colunas",
-        "description": "Lista as colunas do quadro com a contagem de demandas em cada.",
+        "description": (
+            "Lista as colunas do quadro com a contagem de demandas em cada; "
+            "coluna com até 10 cards traz também 'obras' (os títulos). Se "
+            "perguntarem o que está numa coluna, LISTE esses títulos. Coluna "
+            "grande vem sem títulos: aí use buscar_demandas com 'coluna'."
+        ),
         "parameters": {"type": "object", "properties": {}},
     },
     {
@@ -211,14 +444,27 @@ DECLARACOES: list[dict] = [
     {
         "name": "agenda_da_semana",
         "description": (
-            "Agenda da semana atual: por instalador (ou empresa), quantas obras "
+            "Agenda de uma semana: por instalador (ou empresa), quantas obras "
             "cada um tem, em quantos dias, quantos dias úteis disponíveis e quem "
             "está disponível em cada dia. 'Disponível' quer dizer sem obra "
-            "registrada — o sistema não sabe de folga ou férias."
+            "registrada — o sistema não sabe de folga ou férias. Para 'esta "
+            "semana' ou 'hoje', NÃO passe 'data'. Só passe 'data' quando o "
+            "usuário escrever um dia (ex.: 'dia 3/2'), copiando o que ele "
+            "escreveu; aí use 'dia_pedido' (ou 'dias_pedidos', se citou vários dias) na resposta. Para um período (do dia "
+            "X ao dia Y), passe 'data' e 'ate' e responda com 'periodo.frases', "
+            "um dia por linha, sem inventar dia que não veio."
         ),
         "parameters": {
             "type": "object",
             "properties": {
+                "data": {
+                    "type": "string",
+                    "description": "Só se o usuário citou um dia: o dia como ele escreveu, em dd/mm. Vários dias: todos aqui, separados por vírgula (ex.: '10/12, 12/12').",
+                },
+                "ate": {
+                    "type": "string",
+                    "description": "Último dia, quando o usuário pedir um período (de 'data' até 'ate'), em dd/mm.",
+                },
                 "agrupar": {
                     "type": "string",
                     "enum": ["instalador", "empresa"],
@@ -231,8 +477,10 @@ DECLARACOES: list[dict] = [
         "name": "buscar_demandas",
         "description": (
             "Busca demandas por texto (título, empresa, número, categoria/estado), "
-            "por prioridade, por instalador ou só as sem data de instalação. "
-            "Devolve total_encontradas (a contagem real) e até `limite` demandas, com instalador e período de instalação."
+            "por prioridade, por instalador, por coluna do quadro (ex.: Concluído) "
+            "ou só as sem data de instalação. Devolve total_encontradas (a "
+            "contagem real), 'frase' com os títulos e até `limite` demandas, com "
+            "instalador e período de instalação."
         ),
         "parameters": {
             "type": "object",
@@ -244,6 +492,10 @@ DECLARACOES: list[dict] = [
                 "instalador": {
                     "type": "string",
                     "description": "Nome do instalador, para listar as obras dele.",
+                },
+                "coluna": {
+                    "type": "string",
+                    "description": "Nome da coluna do quadro, para listar as obras dela (ex.: Concluído, Backlog).",
                 },
                 "sem_data": {
                     "type": "boolean",
@@ -258,6 +510,29 @@ DECLARACOES: list[dict] = [
                     "description": "Máximo de demandas a devolver (até 50).",
                 },
             },
+        },
+    },
+    {
+        "name": "preparar_mover_card",
+        "description": (
+            "Prepara a mudança de um card para outra coluna do quadro. NÃO move: "
+            "cria uma proposta que o usuário aprova com um clique na tela. Use "
+            "quando pedirem para mover/passar/levar um card. Depois, repita a "
+            "'frase' devolvida; nunca diga que o card já foi movido."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "card": {
+                    "type": "string",
+                    "description": "Título ou número do card, como o usuário escreveu.",
+                },
+                "coluna": {
+                    "type": "string",
+                    "description": "Nome da coluna de destino.",
+                },
+            },
+            "required": ["card", "coluna"],
         },
     },
 ]

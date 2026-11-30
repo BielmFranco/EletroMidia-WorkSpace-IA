@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 
 const VISAO = {
   hoje: "2026-12-03",
@@ -57,11 +57,13 @@ vi.mock("../lib/api.js", () => ({
 }));
 
 const { default: Consultor } = await import("./Consultor.svelte");
+const { novaConversa } = await import("../lib/consultor.svelte.js");
 const esperar = () => new Promise((r) => setTimeout(r, 0));
 
 describe("consultor", () => {
   beforeEach(() => {
     postar.mockReset();
+    novaConversa();
     motor = "gemini";
     pronto = true;
   });
@@ -129,6 +131,93 @@ describe("consultor", () => {
 
     expect(postar).toHaveBeenCalledWith("/ia/mensagem", { texto: "Quem está livre esta semana?" });
     expect(screen.getByText("Gleidson está livre na sexta.")).toBeInTheDocument();
-    expect(screen.getByText("Consultou: agenda da semana")).toBeInTheDocument();
+    expect(screen.getByText("Consultou: agenda")).toBeInTheDocument();
+  });
+
+  it("a conversa continua lá depois de trocar de aba no meio da resposta", async () => {
+    iaLigada = true;
+    let responder;
+    postar.mockImplementation(
+      () => new Promise((r) => (responder = () => r({ conversa_id: 1, resposta: "Tem 1 obra.", ferramentas: [] }))),
+    );
+    render(Consultor);
+    await esperar();
+    screen.getByRole("button", { name: "Quem está livre esta semana?" }).click();
+    await esperar();
+
+    cleanup(); // usuário foi para a Agenda: a tela some
+    responder(); // a resposta chega com o Consultor fechado
+    await esperar();
+    render(Consultor); // e ele volta
+    await esperar();
+
+    expect(screen.getByText("Quem está livre esta semana?")).toBeInTheDocument();
+    expect(screen.getByText("Tem 1 obra.")).toBeInTheDocument();
+  });
+
+  it("mover card vira proposta: só anda no clique em Aprovar", async () => {
+    iaLigada = true;
+    postar.mockImplementation(async (caminho) => {
+      if (caminho === "/ia/mensagem")
+        return {
+          conversa_id: 1,
+          resposta: "Preparei: mover 'Luar de Prata' de 'Backlog' para 'Em revisão'.",
+          ferramentas: [
+            {
+              nome: "preparar_mover_card",
+              resultado: { proposta: { id: 9, card: "Luar de Prata", numero: null, de: "Backlog", para: "Em revisão" } },
+            },
+          ],
+        };
+      return { id: 9, status: "executada" };
+    });
+    render(Consultor);
+    await esperar();
+
+    const campo = screen.getByRole("textbox", { name: "Pergunta para o consultor" });
+    await fireEvent.input(campo, { target: { value: "Mova Luar de Prata para Em revisão" } });
+    await fireEvent.submit(campo.closest("form"));
+    await esperar();
+    await esperar();
+
+    expect(screen.getByText("Backlog → Em revisão")).toBeInTheDocument();
+    expect(postar).not.toHaveBeenCalledWith("/ia/propostas/9/aprovar", {});
+
+    screen.getByRole("button", { name: "Aprovar" }).click();
+    await esperar();
+    await esperar();
+
+    expect(postar).toHaveBeenCalledWith("/ia/propostas/9/aprovar", {});
+    expect(screen.getByText("Movido para Em revisão")).toBeInTheDocument();
+  });
+
+  it("lista longa aparece na tela direto do banco", async () => {
+    iaLigada = true;
+    const demandas = Array.from({ length: 12 }, (_, i) => ({
+      id: i + 1,
+      titulo: `Obra ${i + 1}`,
+      numero: null,
+      coluna: "Concluído",
+      responsavel: null,
+      instalador: "JF",
+      instalacao_inicio: null,
+    }));
+    postar.mockResolvedValue({
+      conversa_id: 1,
+      resposta: "São 30 obras concluídas; a lista está abaixo.",
+      ferramentas: [
+        { nome: "buscar_demandas", resultado: { total_encontradas: 30, mostrando: 12, lista_na_tela: true, demandas } },
+      ],
+    });
+    render(Consultor);
+    await esperar();
+
+    screen.getByRole("button", { name: "Quem está livre esta semana?" }).click();
+    await esperar();
+    await esperar();
+
+    expect(screen.getByText("12 de 30")).toBeInTheDocument();
+    expect(screen.getByText("Obra 12")).toBeInTheDocument();
+    expect(screen.getByText(/Mostrando as 12 primeiras/)).toBeInTheDocument();
   });
 });

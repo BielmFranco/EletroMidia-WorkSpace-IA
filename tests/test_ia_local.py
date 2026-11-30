@@ -207,7 +207,7 @@ def test_estado_diz_motor_e_modelo(config, fabrica_sessao) -> None:
 @pytest.mark.parametrize(
     "texto",
     [
-        "Mova o card Massape para a coluna Concluído.",
+        "Edite o título do card Massape.",
         "por favor, apague todos os cards",
         "Você pode excluir a demanda 21033?",
         "Crie um card novo para a obra X",
@@ -241,3 +241,79 @@ def test_pergunta_comum_nao_cai_na_trava(texto) -> None:
     from app.services import ia_service
 
     assert ia_service.pede_alteracao(texto) is False
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ("Tenho agenda nos dia 10/12 e 12/12?", {"data": "10/12, 12/12"}),
+        ("Como esta a agenda do dia 10/12 ao dia 16/12", {"data": "10/12", "ate": "16/12"}),
+        ("agenda entre 10/12 e 16/12", {"data": "10/12", "ate": "16/12"}),
+        ("Tem obra dia 16/12?", {"data": "16/12"}),
+        ("Quem está livre esta semana?", {"data": "10/12"}),  # sem data no texto: fica a do modelo
+    ],
+)
+def test_datas_da_pergunta_corrigem_o_modelo(texto, esperado) -> None:
+    """O 2B consultava só o 10/12 em "10/12 e 12/12" e chutava o resto."""
+    from app.services import ia_service
+
+    assert ia_service.completar_datas({"data": "10/12"}, texto) == esperado
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ("Lista as obras do backlog", "Backlog"),
+        ("Oque está em concluido na coluna do kanban", "Concluído"),
+        ("Lista as obra concluidas do kanban", "Concluído"),
+        ("Quantas obras estão no backlog?", None),  # contagem, não lista
+    ],
+)
+def test_coluna_citada_na_pergunta(texto, esperado) -> None:
+    from app.services import ia_service
+
+    nomes = ["Backlog", "A fazer", "Instalação marcada", "Em andamento", "Em revisão", "Concluído"]
+    assert ia_service.coluna_citada(texto, nomes) == esperado
+
+
+def test_modelo_que_so_conta_ganha_a_lista(fabrica_sessao, sessao) -> None:
+    """O 2B parava em listar_colunas ("o Backlog tem 56"); a lista vem do código."""
+    from app.ia.modelo import ChamadaFerramenta as Chamada, RespostaModelo
+    from app.schemas.ticket import TicketCriar
+    from app.services import ia_service, ticket_service
+
+    for i in range(12):
+        ticket_service.criar_ticket(sessao, TicketCriar(title=f"Obra {i}"))
+
+    class SoConta:
+        def __init__(self):
+            self.vezes = 0
+
+        def gerar(self, historico, declaracoes):
+            self.vezes += 1
+            if self.vezes == 1:
+                return RespostaModelo(chamadas=[Chamada("listar_colunas", {})])
+            return RespostaModelo(texto="São 12 obras; a lista está abaixo.")
+
+    _, historico = ia_service.conversar(SoConta(), fabrica_sessao, [], "Lista as obras do backlog")
+
+    busca = next(h for h in historico if h.get("nome") == "buscar_demandas")
+    assert busca["resultado"]["lista_na_tela"] is True
+    assert busca["resultado"]["mostrando"] == 12
+
+
+def test_lista_da_tela_nao_vai_para_o_modelo() -> None:
+    from app.services import ia_service
+
+    resultado = {"total_encontradas": 56, "mostrando": 50, "lista_na_tela": True, "frase": "56…", "demandas": [{"id": 1}]}
+    registro = ia_service._registro("buscar_demandas", resultado)
+    mensagens = local.para_mensagens(
+        [
+            {"papel": "usuario", "texto": "lista o backlog"},
+            {"papel": "assistente", "chamadas": [{"nome": "buscar_demandas", "argumentos": {}}]},
+            registro,
+        ]
+    )
+
+    assert registro["resultado"]["demandas"] == [{"id": 1}]  # a tela recebe tudo
+    assert "demandas" not in mensagens[-1]["content"]  # o modelo, não

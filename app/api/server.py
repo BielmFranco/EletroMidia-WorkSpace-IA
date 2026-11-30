@@ -56,6 +56,7 @@ from app.services import (
     kanban_service,
     instalador_service,
     painel_service,
+    proposta_service,
     ticket_service,
 )
 
@@ -1084,6 +1085,37 @@ def criar_app(
                 modelo.aquecer()
             return {"aquecendo": not modelo.pronto()}
         return {"aquecendo": False}
+
+    # O único caminho que executa o que o Consultor preparou: o clique do
+    # usuário. O modelo não tem rota nem ferramenta que chegue aqui; o serviço
+    # confere de novo proposta pendente, prazo e coluna de origem do card.
+    @api.post("/ia/propostas/{proposta_id}/aprovar")
+    def ia_aprovar_proposta(proposta_id: int) -> dict:
+        with fabrica_sessao() as sessao:
+            try:
+                return proposta_service.aprovar(sessao, proposta_id)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            except OperacaoNaoPermitida as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=str(erro)
+                ) from erro
+
+    @api.post("/ia/propostas/{proposta_id}/cancelar")
+    def ia_cancelar_proposta(proposta_id: int) -> dict:
+        with fabrica_sessao() as sessao:
+            try:
+                return proposta_service.rejeitar(sessao, proposta_id)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            except OperacaoNaoPermitida as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=str(erro)
+                ) from erro
 
     # `def`, não `async def`: a resposta do modelo leva segundos (o local, no
     # processador, ainda mais) e, como corrotina, travaria o servidor inteiro
