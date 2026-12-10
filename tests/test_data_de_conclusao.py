@@ -13,7 +13,7 @@ from datetime import date
 
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.importacao import MapeamentoColunas
-from app.schemas.ticket import TicketCriar
+from app.schemas.ticket import TicketCriar, TicketEditar
 from app.services import importacao_service, kanban_service, ticket_service
 
 
@@ -67,3 +67,21 @@ def test_sair_de_concluido_limpa_a_data(sessao) -> None:
     )
 
     assert ticket.completed_at is None
+
+
+def test_editar_fim_do_servico_em_concluido_atualiza_conclusao(sessao) -> None:
+    ticket = ticket_service.criar_ticket(
+        sessao,
+        TicketCriar(title="Marques", start_date=date(2026, 12, 5), end_date=date(2026, 12, 28)),
+    )
+    ticket_service.mover_ticket(sessao, ticket.id, coluna_id=_final(sessao))
+    assert ticket.completed_at.date() == date(2026, 12, 28)
+
+    ticket_service.editar_ticket(
+        sessao,
+        ticket.id,
+        TicketEditar(start_date=date(2026, 12, 5), end_date=date(2026, 12, 5)),
+    )
+
+    assert ticket.end_date == date(2026, 12, 5)
+    assert ticket.completed_at.date() == date(2026, 12, 5)
