@@ -46,38 +46,85 @@ const TICKET = {
   category: null,
 };
 
-async function editarCom(data) {
+async function editarCom(inicio, termino = null) {
   corrigir.mockClear();
   const { component } = render(DialogoCard, { colunas: COLUNAS, aoSalvar: vi.fn() });
   component.abrirEdicao(TICKET);
   await Promise.resolve();
 
-  const campo = screen.getByLabelText("Data de instalação");
-  await fireEvent.input(campo, { target: { value: data } });
+  const campoInicio = screen.getByLabelText("Início da instalação");
+  await fireEvent.input(campoInicio, { target: { value: inicio } });
+  if (termino !== null) {
+    const campoTermino = screen.getByLabelText("Término (opcional)");
+    await fireEvent.input(campoTermino, { target: { value: termino } });
+  }
   await fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await assentar();
+  await assentar();
   return corrigir.mock.calls[0][1];
 }
 
 describe("diálogo do card", () => {
-  it("fala a língua da operação: empresa, instalador e data de instalação", async () => {
+  it("fala a língua da operação: empresa, instalador e período de instalação", async () => {
     const { component } = render(DialogoCard, { colunas: COLUNAS, aoSalvar: vi.fn() });
     component.abrirEdicao(TICKET);
     await Promise.resolve();
 
     expect(screen.getByLabelText("Empresa de elevador")).toHaveValue("OTIS");
     expect(screen.getByLabelText("Instalador")).toHaveValue("Alan de Jesus");
-    expect(screen.getByLabelText("Data de instalação")).toHaveValue("2026-12-01");
+    expect(screen.getByLabelText("Início da instalação")).toHaveValue("2026-12-01");
+    expect(screen.getByLabelText("Término (opcional)")).toHaveValue("2026-12-05");
     expect(screen.queryByText("Prazo")).not.toBeInTheDocument();
     expect(screen.queryByText("Responsável")).not.toBeInTheDocument();
   });
 
-  // Trocar o dia da instalação não pode encolher a obra para um dia só.
+  // Trocar o dia da instalação não pode encolher a obra para um dia só sem pedir.
   it("mantém o fim do período quando a nova data ainda cabe nele", async () => {
     const corpo = await editarCom("2026-12-03");
 
     expect(corpo.start_date).toBe("2026-12-03");
     expect(corpo.end_date).toBe("2026-12-05");
+  });
+
+  it("permite alterar o término de uma obra prolongada", async () => {
+    const encurtado = await editarCom("2026-12-01", "2026-12-03");
+    expect(encurtado.start_date).toBe("2026-12-01");
+    expect(encurtado.end_date).toBe("2026-12-03");
+  });
+
+  it("limpar o término reduz a obra prolongada para um dia", async () => {
+    const umDia = await editarCom("2026-12-01", "");
+    expect(umDia.start_date).toBe("2026-12-01");
+    expect(umDia.end_date).toBe("2026-12-01");
+  });
+
+  it("obra de um dia abre com término vazio para facilitar remarcar", async () => {
+    const { component } = render(DialogoCard, { colunas: COLUNAS, aoSalvar: vi.fn() });
+    component.abrirEdicao({ ...TICKET, start_date: "2026-12-04", end_date: "2026-12-04" });
+    await Promise.resolve();
+
+    expect(screen.getByLabelText("Início da instalação")).toHaveValue("2026-12-04");
+    expect(screen.getByLabelText("Término (opcional)")).toHaveValue("");
+  });
+
+  it("recusa término anterior ao início", async () => {
+    corrigir.mockClear();
+    const { component } = render(DialogoCard, { colunas: COLUNAS, aoSalvar: vi.fn() });
+    component.abrirEdicao(TICKET);
+    await Promise.resolve();
+
+    await fireEvent.input(screen.getByLabelText("Início da instalação"), {
+      target: { value: "2026-12-05" },
+    });
+    const campoTermino = screen.getByLabelText("Término (opcional)");
+    expect(campoTermino).toHaveAttribute("min", "2026-12-05");
+    await fireEvent.input(campoTermino, {
+      target: { value: "2026-12-02" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await assentar();
+
+    expect(campoTermino.validity.valid).toBe(false);
+    expect(corrigir).not.toHaveBeenCalled();
   });
 
   it("data depois do fim antigo vira serviço de um dia", async () => {
@@ -244,7 +291,7 @@ describe("diálogo do card", () => {
     await Promise.resolve();
 
     await fireEvent.input(screen.getByLabelText("Título"), { target: { value: "Obra nova" } });
-    await fireEvent.input(screen.getByLabelText("Data de instalação"), {
+    await fireEvent.input(screen.getByLabelText("Início da instalação"), {
       target: { value: "2026-12-04" },
     });
     await fireEvent.click(screen.getByRole("button", { name: "Criar" }));
@@ -253,5 +300,26 @@ describe("diálogo do card", () => {
     const corpo = postar.mock.calls[0][1];
     expect(corpo.start_date).toBe("2026-12-04");
     expect(corpo.end_date).toBe("2026-12-04");
+  });
+
+  it("card novo com início e término grava obra de vários dias", async () => {
+    postar.mockClear();
+    const { component } = render(DialogoCard, { colunas: COLUNAS, aoSalvar: vi.fn() });
+    component.abrirNovo();
+    await Promise.resolve();
+
+    await fireEvent.input(screen.getByLabelText("Título"), { target: { value: "Obra longa" } });
+    await fireEvent.input(screen.getByLabelText("Início da instalação"), {
+      target: { value: "2026-12-04" },
+    });
+    await fireEvent.input(screen.getByLabelText("Término (opcional)"), {
+      target: { value: "2026-12-09" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Criar" }));
+    await assentar();
+
+    const corpo = postar.mock.calls[0][1];
+    expect(corpo.start_date).toBe("2026-12-04");
+    expect(corpo.end_date).toBe("2026-12-09");
   });
 });

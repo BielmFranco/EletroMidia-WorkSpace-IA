@@ -32,16 +32,15 @@
   let adicionando = $state(false);
   let novoInstalador = $state("");
   let campoNovo = $state(null);
-  // Fim do período que o card já tinha. A tela edita só o dia da instalação;
-  // uma obra de vários dias não pode encolher para um dia por causa disso.
-  let fimOriginal = $state(null);
 
   let form = $state({
     title: "",
     priority: "media",
     status_id: "",
     assignee: "",
-    due_date: "",
+    installer: "",
+    start_date: "",
+    end_date: "",
     category: "",
   });
 
@@ -85,7 +84,6 @@
     erro = "";
     armado = false;
     zerarNovo();
-    fimOriginal = null;
     form = {
       title: "",
       priority: "media",
@@ -93,6 +91,7 @@
       assignee: "",
       installer: "",
       start_date: "",
+      end_date: "",
       category: "",
     };
     dialogo.showModal();
@@ -103,28 +102,40 @@
     erro = "";
     armado = false;
     zerarNovo();
-    fimOriginal = ticket.end_date ?? null;
+    const inicio = ticket.start_date ?? "";
+    const fim = ticket.end_date ?? "";
     form = {
       title: ticket.title,
       priority: ticket.priority,
       status_id: ticket.status_id ?? "",
       assignee: ticket.assignee ?? "",
       installer: ticket.installer ?? "",
-      start_date: ticket.start_date ?? "",
+      start_date: inicio,
+      // Obra de 1 dia abre com término vazio: remarcar o início não estica
+      // nem quebra o período sem o usuário pedir.
+      end_date: fim && fim !== inicio ? fim : "",
       category: ticket.category ?? "",
     };
     dialogo.showModal();
   }
 
-  /** O período a gravar a partir do dia da instalação escolhido.
+  function aoMudarInicio() {
+    if (!form.start_date || (form.end_date && form.end_date < form.start_date)) {
+      form.end_date = "";
+    }
+  }
+
+  /** O período a gravar a partir do início e do término opcional.
    *
-   * Vazio limpa as duas pontas. Com data, o fim antigo é mantido se ainda
-   * vier depois dela — senão o serviço passa a ser de um dia. As datas são
-   * "aaaa-mm-dd", então comparar o texto é comparar as datas. */
+   * Vazio limpa as duas pontas. Término vazio vale por obra de um dia.
+   * As datas são "aaaa-mm-dd", então comparar o texto é comparar as datas. */
   function periodo() {
-    const inicio = form.start_date || null;
+    const inicio = form.start_date || form.end_date || null;
     if (!inicio) return { start_date: null, end_date: null };
-    const fim = fimOriginal && fimOriginal >= inicio ? fimOriginal : inicio;
+    const fim = form.end_date || inicio;
+    if (fim < inicio) {
+      throw new Error("O término não pode ser anterior ao início.");
+    }
     return { start_date: inicio, end_date: fim };
   }
 
@@ -135,17 +146,18 @@
 
     try {
       const instalador = await instaladorFinal();
+      const intervalo = periodo();
       if (edicao === null) {
         // Criar: só manda os opcionais preenchidos.
         const corpo = { title: titulo, priority: form.priority };
         if (form.status_id) corpo.status_id = Number(form.status_id);
         if (form.assignee.trim()) corpo.assignee = form.assignee.trim();
         if (instalador) corpo.installer = instalador;
-        if (form.start_date) Object.assign(corpo, periodo());
+        if (intervalo.start_date) Object.assign(corpo, intervalo);
         if (form.category.trim()) corpo.category = form.category.trim();
         await postar("/tickets", corpo);
         dialogo.close();
-        aoSalvar({ titulo, ...periodo(), instalador });
+        aoSalvar({ titulo, ...intervalo, instalador });
         return;
       } else {
         // Editar: manda os campos editáveis; vazio limpa o campo. A coluna
@@ -155,14 +167,14 @@
           priority: form.priority,
           assignee: form.assignee.trim() || null,
           installer: instalador,
-          ...periodo(),
+          ...intervalo,
           category: form.category.trim() || null,
         });
       }
       dialogo.close();
       // Quem abriu o diálogo recebe o que foi gravado: com data, o quadro
       // oferece ir direto à semana da obra na agenda.
-      aoSalvar({ titulo, ...periodo(), instalador });
+      aoSalvar({ titulo, ...intervalo, instalador });
     } catch (falha) {
       erro = `Não foi possível salvar: ${falha.message}`;
     }
@@ -269,20 +281,34 @@
 
     <div class="par">
       <label>
-        Data de instalação
-        <input class="campo" type="date" bind:value={form.start_date} />
+        Início da instalação
+        <input class="campo" type="date" bind:value={form.start_date} oninput={aoMudarInicio} />
       </label>
       <label>
-        Categoria
-        <input class="campo" type="text" maxlength="80" bind:value={form.category} />
+        Término (opcional)
+        <input
+          class="campo"
+          type="date"
+          min={form.start_date || undefined}
+          bind:value={form.end_date}
+        />
       </label>
     </div>
 
+    <label>
+      Categoria
+      <input class="campo" type="text" maxlength="80" bind:value={form.category} />
+    </label>
+
     <!-- Dito antes de salvar, não depois: com data, o card vai para a agenda
          e anda para a coluna de instalação marcada. -->
-    {#if form.start_date}
+    {#if form.start_date || form.end_date}
       <p class="form-nota">
-        Entra na agenda nesse dia{(adicionando ? novoInstalador : form.installer).trim()
+        {form.start_date && form.end_date && form.end_date > form.start_date
+          ? "Ocupa todos os dias desse período na agenda"
+          : "Entra na agenda nesse dia (término vazio = 1 dia)"}{(
+          adicionando ? novoInstalador : form.installer
+        ).trim()
           ? `, na linha de ${(adicionando ? novoInstalador : form.installer).trim()}`
           : ""}.
         {#if colunaInstalacao}

@@ -177,6 +177,7 @@ def editar_ticket(
         # linha na agenda. Vale também para a importação, que passa por aqui.
         mudancas["installer"] = instalador_service.padronizar(sessao, mudancas["installer"])
     data_mudou = False
+    fim_mudou = False
 
     for campo, novo in mudancas.items():
         anterior = getattr(ticket, campo)
@@ -184,6 +185,7 @@ def editar_ticket(
             continue
         setattr(ticket, campo, novo)
         data_mudou = data_mudou or campo == "start_date"
+        fim_mudou = fim_mudou or campo == "end_date"
         _registrar(
             sessao,
             ticket,
@@ -197,6 +199,11 @@ def editar_ticket(
     # tinha data não deve puxá-lo de volta, se o usuário o arrastou para trás.
     if data_mudou:
         encaminhar_para_instalacao(sessao, ticket, origem=origem)
+
+    # Se o card já está em Concluído e o término do serviço foi corrigido, a
+    # data de conclusão acompanha o novo término para não distorcer métricas.
+    if fim_mudou and ticket.status_id == kanban_service.coluna_final(sessao).id:
+        ticket.completed_at = _conclusao(ticket.end_date)
 
     if commit:
         sessao.commit()
