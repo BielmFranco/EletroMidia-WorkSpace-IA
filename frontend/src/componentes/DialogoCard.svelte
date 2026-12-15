@@ -1,12 +1,19 @@
 <script>
   import { api, postar, corrigir, apagar } from "../lib/api.js";
+  import { PRACAS_FIXAS } from "../lib/estado.svelte.js";
   import { tick } from "svelte";
 
   // `instaladores` é o cadastro (Configurações) mais os nomes que só existem
   // nos cards. O instalador é ESCOLHIDO, não digitado: "Gleidson" e "gleidson"
   // seriam duas linhas na agenda e a obra sumiria da linha certa.
   // `empresas` continua sugestão de texto — a importação traz empresa nova.
-  let { colunas, aoSalvar, instaladores = [], empresas = [] } = $props();
+  let {
+    colunas,
+    aoSalvar,
+    instaladores = [],
+    empresas = [],
+    pracaAtiva = "",
+  } = $props();
 
   // O valor atual do card entra na lista mesmo fora do cadastro, senão abrir
   // o card mostraria "Sem instalador" e salvar apagaria o nome.
@@ -42,7 +49,14 @@
     start_date: "",
     end_date: "",
     category: "",
+    state: "",
   });
+
+  const opcoesPraca = $derived(
+    form.state && !PRACAS_FIXAS.includes(form.state)
+      ? [...PRACAS_FIXAS, form.state]
+      : PRACAS_FIXAS,
+  );
 
   function zerarNovo() {
     adicionando = false;
@@ -93,6 +107,7 @@
       start_date: "",
       end_date: "",
       category: "",
+      state: pracaAtiva || "",
     };
     dialogo.showModal();
   }
@@ -115,6 +130,7 @@
       // nem quebra o período sem o usuário pedir.
       end_date: fim && fim !== inicio ? fim : "",
       category: ticket.category ?? "",
+      state: ticket.state ?? "",
     };
     dialogo.showModal();
   }
@@ -147,6 +163,7 @@
     try {
       const instalador = await instaladorFinal();
       const intervalo = periodo();
+      const uf = (form.state || "").trim().toUpperCase() || null;
       if (edicao === null) {
         // Criar: só manda os opcionais preenchidos.
         const corpo = { title: titulo, priority: form.priority };
@@ -155,6 +172,7 @@
         if (instalador) corpo.installer = instalador;
         if (intervalo.start_date) Object.assign(corpo, intervalo);
         if (form.category.trim()) corpo.category = form.category.trim();
+        if (uf) corpo.state = uf;
         await postar("/tickets", corpo);
         dialogo.close();
         aoSalvar({ titulo, ...intervalo, instalador });
@@ -169,6 +187,7 @@
           installer: instalador,
           ...intervalo,
           category: form.category.trim() || null,
+          state: uf,
         });
       }
       dialogo.close();
@@ -295,10 +314,21 @@
       </label>
     </div>
 
-    <label>
-      Categoria
-      <input class="campo" type="text" maxlength="80" bind:value={form.category} />
-    </label>
+    <div class="par">
+      <label>
+        Categoria
+        <input class="campo" type="text" maxlength="80" bind:value={form.category} />
+      </label>
+      <label>
+        Praça (UF)
+        <select class="campo" bind:value={form.state}>
+          <option value="">Sem praça</option>
+          {#each opcoesPraca as sigla (sigla)}
+            <option value={sigla}>{sigla}</option>
+          {/each}
+        </select>
+      </label>
+    </div>
 
     <!-- Dito antes de salvar, não depois: com data, o card vai para a agenda
          e anda para a coluna de instalação marcada. -->

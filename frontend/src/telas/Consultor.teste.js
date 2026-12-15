@@ -54,16 +54,26 @@ vi.mock("../lib/api.js", () => ({
     throw new Error(`rota inesperada: ${caminho}`);
   }),
   postar: (...args) => postar(...args),
+  consulta: (params = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== null && v !== undefined && String(v).trim() !== "") q.set(k, String(v));
+    }
+    const s = q.toString();
+    return s ? `?${s}` : "";
+  },
 }));
 
 const { default: Consultor } = await import("./Consultor.svelte");
 const { novaConversa } = await import("../lib/consultor.svelte.js");
+const { definirPraca } = await import("../lib/estado.svelte.js");
 const esperar = () => new Promise((r) => setTimeout(r, 0));
 
 describe("consultor", () => {
   beforeEach(() => {
     postar.mockReset();
     novaConversa();
+    definirPraca("PE");
     motor = "gemini";
     pronto = true;
   });
@@ -129,9 +139,34 @@ describe("consultor", () => {
     await esperar();
     await esperar();
 
-    expect(postar).toHaveBeenCalledWith("/ia/mensagem", { texto: "Quem está livre esta semana?" });
+    expect(postar).toHaveBeenCalledWith("/ia/mensagem", {
+      texto: "Quem está livre esta semana?",
+      estado: "PE",
+    });
     expect(screen.getByText("Gleidson está livre na sexta.")).toBeInTheDocument();
     expect(screen.getByText("Consultou: agenda")).toBeInTheDocument();
+  });
+
+  it("respeita a praça selecionada no topo e envia estado ao consultor", async () => {
+    iaLigada = true;
+    definirPraca("RS");
+    postar.mockResolvedValue({
+      conversa_id: 2,
+      resposta: "1 obra em Porto Alegre.",
+      ferramentas: [],
+    });
+    render(Consultor);
+    await esperar();
+
+    expect(screen.getByText(/Praça RS · Calculado nesta máquina/)).toBeInTheDocument();
+    screen.getByRole("button", { name: "Quem está livre esta semana?" }).click();
+    await esperar();
+    await esperar();
+
+    expect(postar).toHaveBeenCalledWith("/ia/mensagem", {
+      texto: "Quem está livre esta semana?",
+      estado: "RS",
+    });
   });
 
   it("a conversa continua lá depois de trocar de aba no meio da resposta", async () => {

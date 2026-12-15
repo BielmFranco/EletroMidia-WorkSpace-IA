@@ -2,7 +2,17 @@
   import Navegacao from "./componentes/Navegacao.svelte";
   import Icone from "./componentes/Icone.svelte";
   import CentralAcessibilidade from "./componentes/CentralAcessibilidade.svelte";
-  import { app, TITULOS, irPara, carregarSaude } from "./lib/estado.svelte.js";
+  import { api } from "./lib/api.js";
+  import { novaConversa, chat } from "./lib/consultor.svelte.js";
+  import {
+    app,
+    PRACAS_FIXAS,
+    TITULOS,
+    irPara,
+    carregarSaude,
+    definirPraca,
+    registrarEstadosDoBanco,
+  } from "./lib/estado.svelte.js";
 
   import Kanban from "./telas/Kanban.svelte";
   import Importacoes from "./telas/Importacoes.svelte";
@@ -12,6 +22,20 @@
   import Configuracoes from "./telas/Configuracoes.svelte";
 
   carregarSaude();
+  api("/filtros")
+    .then((f) => registrarEstadosDoBanco(f?.estados))
+    .catch(() => {});
+
+  const opcoesPraca = $derived([...PRACAS_FIXAS, ...app.pracasExtras]);
+
+  function trocarPraca(evento) {
+    const nova = evento.currentTarget.value;
+    if (nova !== app.praca && !chat.ocupado) {
+      // Conversa anterior traz números de outra praça no histórico do modelo.
+      novaConversa();
+    }
+    definirPraca(nova);
+  }
 
   // Cada tela é montada só quando entra e desmontada quando sai. Antes, as
   // oito viviam escondidas no mesmo HTML e qualquer id repetido entre elas
@@ -42,14 +66,32 @@
          responde. O título grande saiu — o item aceso na lateral já diz a
          seção, e a altura vai para o conteúdo. -->
     <header class="topbar">
-      <nav class="trilha" aria-label="Você está em">
-        <span class="trilha-raiz"><span class="trilha-ponto" aria-hidden="true"></span>Eletromidia</span>
-        <span class="trilha-sep" aria-hidden="true">/</span>
-        <span class="trilha-atual">
-          <Icone nome={app.view} tamanho={15} />
-          <h1>{TITULOS[app.view]}</h1>
-        </span>
-      </nav>
+      <div class="topo-esquerda">
+        <nav class="trilha" aria-label="Você está em">
+          <span class="trilha-raiz"><span class="trilha-ponto" aria-hidden="true"></span>Eletromidia</span>
+          <span class="trilha-sep" aria-hidden="true">/</span>
+          <span class="trilha-atual">
+            <Icone nome={app.view} tamanho={15} />
+            <h1>{TITULOS[app.view]}</h1>
+          </span>
+        </nav>
+
+        <div class="praca-caixa" class:praca-isolada={app.praca !== ""}>
+          <span class="praca-ponto" aria-hidden="true"></span>
+          <select
+            class="campo praca-select"
+            aria-label="Praça (Estado)"
+            title="Filtra todo o sistema pela praça escolhida"
+            value={app.praca}
+            onchange={trocarPraca}
+          >
+            {#each opcoesPraca as uf (uf)}
+              <option value={uf}>Praça · {uf}</option>
+            {/each}
+            <option value="">Todas as praças</option>
+          </select>
+        </div>
+      </div>
 
       <div class="topo-direita">
         <span class="data-folha" title="Data de hoje">
@@ -68,12 +110,58 @@
 </div>
 
 <style>
+  .topo-esquerda {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+  }
+
   .trilha {
     display: flex;
     align-items: center;
     gap: 8px;
     min-width: 0;
     font-size: var(--t-md);
+  }
+
+  .praca-caixa {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+  }
+
+  .praca-ponto {
+    position: absolute;
+    left: 10px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text-3);
+    pointer-events: none;
+  }
+
+  .praca-caixa.praca-isolada .praca-ponto {
+    background: var(--brand);
+  }
+
+  .praca-select {
+    height: 28px;
+    padding-left: 22px;
+    padding-right: 26px;
+    font-size: var(--t-sm);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    border-radius: var(--pill);
+    border-color: var(--border-forte);
+    background-color: var(--surface-2);
+    cursor: pointer;
+  }
+
+  .praca-caixa.praca-isolada .praca-select {
+    border-color: var(--brand-linha);
+    color: var(--text);
   }
 
   /* O campo de data do cabeçalho de caderno: rótulo e o valor sobre uma

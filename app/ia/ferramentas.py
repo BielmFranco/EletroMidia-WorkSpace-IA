@@ -31,26 +31,34 @@ LIMITE_BUSCA = 50
 LISTA_NO_TEXTO = 10
 
 
-def resumo_demandas(sessao: Session) -> dict:
+def _cond_estado(estado: str | None) -> list:
+    if not estado or not estado.strip():
+        return []
+    return [Ticket.state == estado.strip().upper()]
+
+
+def resumo_demandas(sessao: Session, *, estado: str | None = None) -> dict:
     """Resumo numérico: total, por prioridade, por coluna, por responsável, por dia."""
-    return dashboard_service.resumo(sessao)
+    return dashboard_service.resumo(sessao, estado=estado)
 
 
 LISTA_CURTA = LISTA_NO_TEXTO
 
 
-def listar_colunas(sessao: Session) -> list[dict]:
+def listar_colunas(sessao: Session, *, estado: str | None = None) -> list[dict]:
     """Colunas do quadro com a contagem — e os títulos, quando a coluna é curta.
 
     "O que está em Concluído?" caía aqui e o modelo só tinha o número para
     dizer. Coluna de até 10 cards já vem com os títulos; a longa (o Backlog
     com dezenas) fica só na contagem, para não encher a resposta.
     """
-    colunas = dashboard_service.resumo(sessao)["por_coluna"]
+    colunas = dashboard_service.resumo(sessao, estado=estado)["por_coluna"]
     nome_da_coluna = {c.id: c.name for c in sessao.scalars(select(ColunaKanban))}
     titulos: dict[str, list[str]] = {}
     for ticket in sessao.scalars(
-        select(Ticket).where(Ticket.excluido_em.is_(None)).order_by(Ticket.position)
+        select(Ticket)
+        .where(Ticket.excluido_em.is_(None), *_cond_estado(estado))
+        .order_by(Ticket.position)
     ):
         titulos.setdefault(nome_da_coluna.get(ticket.status_id), []).append(ticket.title)
     saida = []
@@ -69,7 +77,7 @@ NUMEROS_PANORAMA = (
 )
 
 
-def panorama_operacao(sessao: Session) -> dict:
+def panorama_operacao(sessao: Session, *, estado: str | None = None) -> dict:
     """O mesmo panorama do alto da tela do Consultor: alertas e indicadores.
 
     Os números saem da mesma função que a tela usa
@@ -78,7 +86,7 @@ def panorama_operacao(sessao: Session) -> dict:
     pequeno confundia "total" com "em aberto" lendo só as chaves; com a frase
     montada aqui, ele repete o número certo.
     """
-    v = painel_service.visao(sessao)
+    v = painel_service.visao(sessao, estado=estado)
     cobertura = round(100 * v["com_data"] / v["total"]) if v["total"] else 0
     frases = [
         f"Hoje é {v['hoje']}.",
@@ -142,7 +150,9 @@ def _sem_acento(texto: str) -> str:
     return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower().strip()
 
 
-def _obras_por_dia(sessao: Session, inicio: date, fim: date) -> list[dict]:
+def _obras_por_dia(
+    sessao: Session, inicio: date, fim: date, *, estado: str | None = None
+) -> list[dict]:
     """Cada dia do período com as obras marcadas, já em frase.
 
     Direto do banco e não da grade semanal: "de 10/12 a 16/12" atravessa duas
@@ -157,6 +167,7 @@ def _obras_por_dia(sessao: Session, inicio: date, fim: date) -> list[dict]:
                 Ticket.start_date.is_not(None),
                 Ticket.start_date <= fim,
                 func.coalesce(Ticket.end_date, Ticket.start_date) >= inicio,
+                *_cond_estado(estado),
             )
             .order_by(Ticket.start_date, Ticket.title)
         )
@@ -195,6 +206,7 @@ def agenda_da_semana(
     agrupar: str = "instalador",
     data: str | None = None,
     ate: str | None = None,
+    estado: str | None = None,
 ) -> dict:
     """A semana por instalador (ou empresa): carga e dias disponíveis.
 
@@ -230,7 +242,7 @@ def agenda_da_semana(
         inicio, fim = sorted((pedido, final))
         if (fim - inicio).days >= MAX_DIAS_PERIODO:
             return {"erro": f"Período longo demais: até {MAX_DIAS_PERIODO} dias por consulta."}
-        dias = _obras_por_dia(sessao, inicio, fim)
+        dias = _obras_por_dia(sessao, inicio, fim, estado=estado)
         extra["periodo"] = {
             "de": inicio.isoformat(),
             "ate": fim.isoformat(),
@@ -238,15 +250,17 @@ def agenda_da_semana(
             "frases": [d["frase"] for d in dias],
         }
     elif dias_citados:
-        extra["dias_pedidos"] = [_obras_por_dia(sessao, d, d)[0]["frase"] for d in dias_citados]
+        extra["dias_pedidos"] = [
+            _obras_por_dia(sessao, d, d, estado=estado)[0]["frase"] for d in dias_citados
+        ]
     elif pedido:
-        extra["dia_pedido"] = _obras_por_dia(sessao, pedido, pedido)[0]
+        extra["dia_pedido"] = _obras_por_dia(sessao, pedido, pedido, estado=estado)[0]
     if "periodo" in extra or "dias_pedidos" in extra:
         # A resposta já está nas frases. A grade da semana junto dobrava o
         # texto que o modelo local lê (≈60 s por pergunta) e o fazia misturar
         # os dias da grade com os do período.
         return extra
-    dados = agenda_service.semana(sessao, agrupar=agrupar, de=pedido)
+    dados = agenda_service.semana(sessao, agrupar=agrupar, de=pedido, estado=estado)
     return {
         **extra,
         "de": dados["de"],
@@ -285,12 +299,13 @@ def buscar_demandas(
     sem_data: bool = False,
     coluna: str | None = None,
     limite: int = 10,
+    estado: str | None = None,
 ) -> dict:
     """Busca demandas por texto, prioridade, instalador, coluna ou falta de data.
 
     Devolve no máximo `limite`.
     """
-    filtros = [Ticket.excluido_em.is_(None)]
+    filtros = [Ticket.excluido_em.is_(None), *_cond_estado(estado)]
     nome_coluna = None
     if coluna and coluna.strip():
         # "concluido" tem que achar "Concluído": compara sem acento e sem caixa.
@@ -396,13 +411,17 @@ def buscar_demandas(
     }
 
 
-def preparar_mover_card(sessao: Session, *, card: str = "", coluna: str = "") -> dict:
+def preparar_mover_card(
+    sessao: Session, *, card: str = "", coluna: str = "", estado: str | None = None
+) -> dict:
     """Prepara (não executa) a mudança de coluna de um card.
 
     Grava uma proposta pendente; o card só anda quando o usuário clica em
     Aprovar na tela, e o backend confere tudo de novo nessa hora.
     """
-    return proposta_service.preparar_mover(sessao, card=card, coluna=coluna)
+    return proposta_service.preparar_mover(
+        sessao, card=card, coluna=coluna, estado=estado
+    )
 
 
 # Ligação nome -> função. Só leitura.

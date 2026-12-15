@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from app.schemas.ticket import _uf
+
 
 class MapeamentoColunas(BaseModel):
     """De campo do ticket para o nome da coluna na planilha.
@@ -139,3 +141,10 @@ class PedidoImportacao(ArquivoRecebido):
     """Arquivo mais o mapeamento de colunas, para prévia e gravação."""
 
     mapa: MapeamentoColunas
+    # Praça padrão aplicada apenas às linhas sem estado na planilha.
+    estado_padrao: str | None = None
+
+    @field_validator("estado_padrao")
+    @classmethod
+    def _validar_estado_padrao(cls, valor: str | None) -> str | None:
+        return _uf(valor)

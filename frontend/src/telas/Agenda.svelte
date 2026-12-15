@@ -40,6 +40,7 @@
     agrupar,
     instalador,
     empresa,
+    estado: app.praca,
   });
 
   const periodo = $derived.by(() => {
@@ -66,13 +67,17 @@
   }
 
   async function carregarListas() {
+    const q = consulta({ estado: app.praca });
     try {
-      instaladores = (await api("/agenda/instaladores")).itens;
+      instaladores = (await api(`/agenda/instaladores${q}`)).itens;
     } catch {
       // Lista é conveniência: sem ela a agenda ainda abre inteira.
     }
     try {
-      empresas = (await api("/agenda/empresas")).itens;
+      empresas = (await api(`/agenda/empresas${q}`)).itens;
+      if (empresa && !empresas.some((e) => e.nome === empresa)) {
+        empresa = "";
+      }
     } catch {
       /* idem */
     }
@@ -81,7 +86,7 @@
   /** Avisa quando há card sem data mas com a data escrita no título. */
   async function conferirDatas() {
     try {
-      semData = (await api("/agenda/datas-no-titulo")).cards;
+      semData = (await api(`/agenda/datas-no-titulo${consulta({ estado: app.praca })}`)).cards;
     } catch {
       semData = 0;
     }
@@ -90,7 +95,7 @@
   async function preencherDatas() {
     preenchendo = true;
     try {
-      const feito = await postar("/agenda/datas-no-titulo", {});
+      const feito = await postar(`/agenda/datas-no-titulo${consulta({ estado: app.praca })}`, {});
       avisoDatas = `${feito.preenchidos} obra(s) ganharam data e já entram na agenda.`;
       semData = 0;
       await carregarSemana();
@@ -171,9 +176,13 @@
     app.semanaPedida = null;
   }
 
-  carregarListas();
-  conferirDatas();
-  carregarSemana();
+  $effect(() => {
+    void app.praca;
+    avisoDatas = "";
+    carregarListas();
+    conferirDatas();
+    carregarSemana();
+  });
 </script>
 
 <section class="view tela">

@@ -54,14 +54,21 @@ def _achar_coluna(sessao: Session, nome: str) -> tuple[ColunaKanban | None, list
 
 
 def _achar_card(
-    sessao: Session, termo: str, colunas: list[ColunaKanban]
+    sessao: Session,
+    termo: str,
+    colunas: list[ColunaKanban],
+    *,
+    estado: str | None = None,
 ) -> tuple[Ticket | None, list[str]]:
     """Número exato, título exato ou um único título que contém o termo.
 
     "X em Backlog" sem aspas chega inteiro como nome do card; se não achar,
     tenta de novo sem o "em <coluna>" do fim.
     """
-    vivos = list(sessao.scalars(select(Ticket).where(Ticket.excluido_em.is_(None))))
+    conds = [Ticket.excluido_em.is_(None)]
+    if estado and estado.strip():
+        conds.append(Ticket.state == estado.strip().upper())
+    vivos = list(sessao.scalars(select(Ticket).where(*conds)))
     tentativas = [_normal(termo)]
     nomes_colunas = "|".join(re.escape(_normal(c.name)) for c in colunas)
     if nomes_colunas:
@@ -88,7 +95,9 @@ def _achar_card(
     return None, []
 
 
-def preparar_mover(sessao: Session, *, card: str, coluna: str) -> dict:
+def preparar_mover(
+    sessao: Session, *, card: str, coluna: str, estado: str | None = None
+) -> dict:
     """Grava a proposta de mover um card. Não move nada.
 
     Devolve `proposta` (o que a tela mostra com Aprovar/Cancelar) e `frase`
@@ -102,7 +111,7 @@ def preparar_mover(sessao: Session, *, card: str, coluna: str) -> dict:
         return {"erro": f"Não achei a coluna '{coluna}'. Colunas: {', '.join(opcoes)}."}
 
     colunas = list(sessao.scalars(select(ColunaKanban)))
-    ticket, candidatos = _achar_card(sessao, card, colunas)
+    ticket, candidatos = _achar_card(sessao, card, colunas, estado=estado)
     if ticket is None:
         if candidatos:
             return {

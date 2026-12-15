@@ -509,19 +509,29 @@ def contar_vivos_com(sessao: Session, condicoes: list) -> int:
 LIMITE_LIXEIRA = 200
 
 
-def contar_excluidos(sessao: Session) -> int:
+def _condicao_estado(estado: str | None) -> list:
+    if not estado or not estado.strip():
+        return []
+    return [Ticket.state == estado.strip().upper()]
+
+
+def contar_excluidos(sessao: Session, *, estado: str | None = None) -> int:
     """Quantos tickets estão na lixeira."""
     total = sessao.scalar(
-        select(func.count()).select_from(Ticket).where(Ticket.excluido_em.is_not(None))
+        select(func.count())
+        .select_from(Ticket)
+        .where(Ticket.excluido_em.is_not(None), *_condicao_estado(estado))
     )
     return int(total or 0)
 
 
-def listar_excluidos(sessao: Session, *, limite: int = LIMITE_LIXEIRA) -> list[Ticket]:
+def listar_excluidos(
+    sessao: Session, *, limite: int = LIMITE_LIXEIRA, estado: str | None = None
+) -> list[Ticket]:
     """Tickets na lixeira, do excluído mais recentemente para o mais antigo."""
     consulta = (
         select(Ticket)
-        .where(Ticket.excluido_em.is_not(None))
+        .where(Ticket.excluido_em.is_not(None), *_condicao_estado(estado))
         .order_by(Ticket.excluido_em.desc(), Ticket.id.desc())
         .limit(limite)
     )
@@ -536,21 +546,28 @@ def listar_excluidos(sessao: Session, *, limite: int = LIMITE_LIXEIRA) -> list[T
 # sem reimportar nada.
 
 
-def _sem_data_com_data_no_titulo(sessao: Session) -> list[Ticket]:
+def _sem_data_com_data_no_titulo(
+    sessao: Session, *, estado: str | None = None
+) -> list[Ticket]:
     """Cards sem período cujo título traz uma data legível."""
     consulta = select(Ticket).where(
-        Ticket.excluido_em.is_(None), Ticket.start_date.is_(None)
+        Ticket.excluido_em.is_(None),
+        Ticket.start_date.is_(None),
+        *_condicao_estado(estado),
     )
     return [t for t in sessao.scalars(consulta) if data_do_titulo(t.title) is not None]
 
 
-def contar_datas_no_titulo(sessao: Session) -> int:
+def contar_datas_no_titulo(sessao: Session, *, estado: str | None = None) -> int:
     """Quantos cards ganhariam data se a leitura do título rodasse agora."""
-    return len(_sem_data_com_data_no_titulo(sessao))
+    return len(_sem_data_com_data_no_titulo(sessao, estado=estado))
 
 
 def preencher_datas_do_titulo(
-    sessao: Session, *, origem: OrigemAlteracao = OrigemAlteracao.MANUAL
+    sessao: Session,
+    *,
+    origem: OrigemAlteracao = OrigemAlteracao.MANUAL,
+    estado: str | None = None,
 ) -> int:
     """Grava, nos cards sem período, a data que está escrita no título deles.
 
@@ -558,7 +575,7 @@ def preencher_datas_do_titulo(
     entra no histórico como qualquer edição. Só toca em card sem período —
     data que veio de coluna da planilha vale mais que texto livre e fica.
     """
-    alvos = _sem_data_com_data_no_titulo(sessao)
+    alvos = _sem_data_com_data_no_titulo(sessao, estado=estado)
     for ticket in alvos:
         dia = data_do_titulo(ticket.title)
         ticket.start_date = dia
@@ -636,14 +653,16 @@ def excluir_definitivo(sessao: Session, ticket_id: int) -> int:
     return ticket_id
 
 
-def esvaziar_lixeira(sessao: Session) -> int:
-    """Apaga de vez tudo que está na lixeira. Devolve quantos foram.
+def esvaziar_lixeira(sessao: Session, *, estado: str | None = None) -> int:
+    """Apaga de vez tudo que está na lixeira (ou só os da praça informada).
 
     Apaga objeto a objeto, de propósito: um DELETE em conjunto não dispara o
     cascade do ORM e deixaria o histórico órfão.
     """
     tickets = list(
-        sessao.scalars(select(Ticket).where(Ticket.excluido_em.is_not(None)))
+        sessao.scalars(
+            select(Ticket).where(Ticket.excluido_em.is_not(None), *_condicao_estado(estado))
+        )
     )
     for ticket in tickets:
         sessao.delete(ticket)

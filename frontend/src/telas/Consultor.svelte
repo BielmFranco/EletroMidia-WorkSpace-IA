@@ -11,8 +11,8 @@
   //
   // O modelo consulta pelas mesmas funções que desenham o panorama, então a
   // resposta e o número na tela não divergem.
-  import { api, postar } from "../lib/api.js";
-  import { irPara, verNaAgenda, verNoQuadro } from "../lib/estado.svelte.js";
+  import { api, postar, consulta } from "../lib/api.js";
+  import { app, irPara, verNaAgenda, verNoQuadro } from "../lib/estado.svelte.js";
   import { markdownSeguro } from "../lib/markdown.js";
   import { chat, decidir, enviarPergunta, novaConversa } from "../lib/consultor.svelte.js";
   import { ROTULO_PRIO, diaDoMes, mesCurto, isoHoje } from "../lib/formato.js";
@@ -50,8 +50,12 @@
   const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
   async function carregarPainel() {
+    const estado = app.praca;
     try {
-      const [v, d] = await Promise.all([api("/painel"), api(`/painel/dia?data=${isoHoje()}`)]);
+      const [v, d] = await Promise.all([
+        api(`/painel${consulta({ estado })}`),
+        api(`/painel/dia${consulta({ data: isoHoje(), estado })}`),
+      ]);
       visao = v;
       hoje = d;
       const agora = new Date();
@@ -184,7 +188,10 @@
     }
   }
 
-  carregarPainel();
+  $effect(() => {
+    void app.praca;
+    carregarPainel();
+  });
   verificar();
 </script>
 
@@ -195,7 +202,7 @@
       <div>
         <h2 id="titulo-panorama">Panorama de hoje</h2>
         <p class="sub">
-          Calculado nesta máquina, direto do banco{lidoEm ? ` · lido às ${lidoEm}` : ""}
+          {app.praca ? `Praça ${app.praca}` : "Todas as praças"} · Calculado nesta máquina, direto do banco{lidoEm ? ` · lido às ${lidoEm}` : ""}
         </p>
       </div>
       <button class="botao botao-mini" type="button" onclick={carregarPainel}>Atualizar</button>

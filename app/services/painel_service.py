@@ -71,8 +71,18 @@ def _limites_utc(dia: date, fuso: tzinfo) -> tuple[datetime, datetime]:
     return inicio.replace(tzinfo=None), fim.replace(tzinfo=None)
 
 
-def _vivos(sessao: Session) -> list[Ticket]:
-    return list(sessao.scalars(select(Ticket).where(Ticket.excluido_em.is_(None))))
+def _uf_limpa(estado: str | None) -> str | None:
+    if not estado or not estado.strip():
+        return None
+    return estado.strip().upper()
+
+
+def _vivos(sessao: Session, estado: str | None = None) -> list[Ticket]:
+    conds = [Ticket.excluido_em.is_(None)]
+    uf = _uf_limpa(estado)
+    if uf:
+        conds.append(Ticket.state == uf)
+    return list(sessao.scalars(select(Ticket).where(*conds)))
 
 
 def _final_id(sessao: Session) -> int | None:
@@ -83,11 +93,18 @@ def _final_id(sessao: Session) -> int | None:
 # --- Visão geral -----------------------------------------------------------------
 
 
-def visao(sessao: Session, *, hoje: date | None = None, fuso: tzinfo | None = None) -> dict:
+def visao(
+    sessao: Session,
+    *,
+    hoje: date | None = None,
+    fuso: tzinfo | None = None,
+    estado: str | None = None,
+) -> dict:
     """Os indicadores do topo do painel e os alertas."""
     fuso = _fuso(fuso)
     hoje = _hoje(hoje, fuso)
-    tickets = _vivos(sessao)
+    uf = _uf_limpa(estado)
+    tickets = _vivos(sessao, uf)
     final = _final_id(sessao)
 
     abertos = [t for t in tickets if t.status_id != final]
@@ -159,9 +176,10 @@ def visao(sessao: Session, *, hoje: date | None = None, fuso: tzinfo | None = No
         "prazo_vencido": len(vencidos),
         "colunas": len(kanban_service.listar_colunas(sessao)),
         "por_prioridade_abertas": por_prioridade,
-        "por_coluna": dashboard_service._por_coluna(sessao),
-        "por_empresa": dashboard_service._por_responsavel(sessao),
+        "por_coluna": dashboard_service._por_coluna(sessao, estado=uf),
+        "por_empresa": dashboard_service._por_responsavel(sessao, estado=uf),
         "alertas": alertas,
+        "estado": uf,
     }
 
 
@@ -199,11 +217,18 @@ def _valor(texto: str) -> str:
         return texto
 
 
-def dia(sessao: Session, data: date | None = None, *, fuso: tzinfo | None = None) -> dict:
+def dia(
+    sessao: Session,
+    data: date | None = None,
+    *,
+    fuso: tzinfo | None = None,
+    estado: str | None = None,
+) -> dict:
     """O que aconteceu num dia: o saldo de demandas, o histórico e as instalações."""
     fuso = _fuso(fuso)
     data = data or _hoje(None, fuso)
-    tickets = _vivos(sessao)
+    uf = _uf_limpa(estado)
+    tickets = _vivos(sessao, uf)
     final = _final_id(sessao)
 
     criados = [_dia_local(t.created_at, fuso) for t in tickets]
@@ -217,17 +242,22 @@ def dia(sessao: Session, data: date | None = None, *, fuso: tzinfo | None = None
         )
 
     inicio_utc, fim_utc = _limites_utc(data, fuso)
+    cond_excluidas = [Ticket.excluido_em >= inicio_utc, Ticket.excluido_em < fim_utc]
+    cond_eventos = [HistoricoTicket.changed_at >= inicio_utc, HistoricoTicket.changed_at < fim_utc]
+    if uf:
+        cond_excluidas.append(Ticket.state == uf)
+        cond_eventos.append(Ticket.state == uf)
     excluidas = sessao.scalar(
         select(func.count())
         .select_from(Ticket)
-        .where(Ticket.excluido_em >= inicio_utc, Ticket.excluido_em < fim_utc)
+        .where(*cond_excluidas)
     )
 
     nomes_colunas = {c.id: c.name for c in kanban_service.listar_colunas(sessao)}
     eventos = sessao.execute(
         select(HistoricoTicket, Ticket.title)
         .join(Ticket, Ticket.id == HistoricoTicket.ticket_id)
-        .where(HistoricoTicket.changed_at >= inicio_utc, HistoricoTicket.changed_at < fim_utc)
+        .where(*cond_eventos)
         .order_by(HistoricoTicket.changed_at.desc(), HistoricoTicket.id.desc())
         .limit(LIMITE_EVENTOS)
     ).all()

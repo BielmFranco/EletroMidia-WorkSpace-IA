@@ -322,4 +322,22 @@ describe("diálogo do card", () => {
     expect(corpo.start_date).toBe("2026-12-04");
     expect(corpo.end_date).toBe("2026-12-09");
   });
+
+  it("novo card herda a praça ativa para não sumir nem misturar estados", async () => {
+    postar.mockClear();
+    const { component } = render(DialogoCard, {
+      colunas: COLUNAS,
+      aoSalvar: vi.fn(),
+      pracaAtiva: "RS",
+    });
+    component.abrirNovo();
+    await Promise.resolve();
+
+    expect(screen.getByLabelText("Praça (UF)")).toHaveValue("RS");
+    await fireEvent.input(screen.getByLabelText("Título"), { target: { value: "Obra Canoas" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Criar" }));
+    await assentar();
+
+    expect(postar.mock.calls[0][1].state).toBe("RS");
+  });
 });

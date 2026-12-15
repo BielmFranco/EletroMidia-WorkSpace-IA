@@ -186,7 +186,9 @@ def completar_coluna(argumentos: dict | None, texto: str, nomes: list[str]) -> d
     return argumentos
 
 
-def _completar_lista_da_coluna(fabrica_sessao, historico, chamadas, texto_usuario) -> None:
+def _completar_lista_da_coluna(
+    fabrica_sessao, historico, chamadas, texto_usuario, *, estado: str | None = None
+) -> None:
     """Pergunta pede a lista de uma coluna e o modelo só contou: busca a lista.
 
     Na bancada, o 2B parava em listar_colunas — "o Backlog tem 56" — mesmo com
@@ -206,7 +208,10 @@ def _completar_lista_da_coluna(fabrica_sessao, historico, chamadas, texto_usuari
         {"papel": "assistente", "chamadas": [{"nome": "buscar_demandas", "argumentos": argumentos}]}
     )
     historico.append(
-        _registro("buscar_demandas", _executar_ferramenta(fabrica_sessao, "buscar_demandas", argumentos))
+        _registro(
+            "buscar_demandas",
+            _executar_ferramenta(fabrica_sessao, "buscar_demandas", argumentos, estado=estado),
+        )
     )
 
 
@@ -231,13 +236,18 @@ def _explicar_erro(resultado: dict) -> str:
     return texto
 
 
-def _executar_ferramenta(fabrica_sessao, nome: str, argumentos: dict):
+def _executar_ferramenta(
+    fabrica_sessao, nome: str, argumentos: dict, *, estado: str | None = None
+):
     funcao = ferramentas.FERRAMENTAS.get(nome)
     if funcao is None:
         return {"erro": f"ferramenta desconhecida: {nome}"}
+    args = dict(argumentos or {})
+    if estado and estado.strip():
+        args["estado"] = estado.strip().upper()
     with fabrica_sessao() as sessao:
         try:
-            return funcao(sessao, **(argumentos or {}))
+            return funcao(sessao, **args)
         except TypeError as erro:
             return {"erro": f"argumentos inválidos: {erro}"}
 
@@ -247,6 +257,8 @@ def conversar(
     fabrica_sessao: sessionmaker[Session],
     historico: list[dict],
     texto_usuario: str,
+    *,
+    estado: str | None = None,
 ) -> tuple[str, list[dict]]:
     """Roda o laço de ferramentas e devolve a resposta final e o histórico."""
     historico = list(historico) + [{"papel": "usuario", "texto": texto_usuario}]
@@ -258,7 +270,9 @@ def conversar(
     mover = pedido_de_mover(texto_usuario)
     if mover:
         argumentos = {"card": mover[0], "coluna": mover[1]}
-        resultado = _executar_ferramenta(fabrica_sessao, "preparar_mover_card", argumentos)
+        resultado = _executar_ferramenta(
+            fabrica_sessao, "preparar_mover_card", argumentos, estado=estado
+        )
         historico.append(
             {
                 "papel": "assistente",
@@ -296,10 +310,12 @@ def conversar(
                         nomes = [c.name for c in sessao.query(models.ColunaKanban)]
                     chamada.argumentos = completar_coluna(chamada.argumentos, texto_usuario, nomes)
                 resultado = _executar_ferramenta(
-                    fabrica_sessao, chamada.nome, chamada.argumentos
+                    fabrica_sessao, chamada.nome, chamada.argumentos, estado=estado
                 )
                 historico.append(_registro(chamada.nome, resultado))
-            _completar_lista_da_coluna(fabrica_sessao, historico, resposta.chamadas, texto_usuario)
+            _completar_lista_da_coluna(
+                fabrica_sessao, historico, resposta.chamadas, texto_usuario, estado=estado
+            )
             continue
 
         texto = resposta.texto or ""
@@ -327,6 +343,8 @@ def responder(
     fabrica_sessao: sessionmaker[Session],
     texto_usuario: str,
     conversa_id: int | None = None,
+    *,
+    estado: str | None = None,
 ) -> tuple[int, str, list[dict]]:
     """Responde uma mensagem numa conversa, gravando pergunta e resposta.
 
@@ -347,7 +365,9 @@ def responder(
             historico.append({"papel": papel, "texto": mensagem.content})
         sessao.commit()
 
-    resposta, final = conversar(modelo, fabrica_sessao, historico, texto_usuario)
+    resposta, final = conversar(
+        modelo, fabrica_sessao, historico, texto_usuario, estado=estado
+    )
     ferramentas_usadas = [
         {"nome": h["nome"], "resultado": h["resultado"]}
         for h in final

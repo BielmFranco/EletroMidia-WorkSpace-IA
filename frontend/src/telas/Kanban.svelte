@@ -1,6 +1,12 @@
 <script>
   import { api, postar, consulta } from "../lib/api.js";
-  import { app, carregarSaude, irPara, verNaAgenda } from "../lib/estado.svelte.js";
+  import {
+    app,
+    carregarSaude,
+    irPara,
+    registrarEstadosDoBanco,
+    verNaAgenda,
+  } from "../lib/estado.svelte.js";
   import { dataLegivel, rotuloDia } from "../lib/formato.js";
   import { indiceDestino, velocidadeBorda } from "../lib/arrasto.js";
   import CardKanban from "../componentes/CardKanban.svelte";
@@ -18,9 +24,12 @@
     empresa: "",
     categoria: "",
     torre: "",
-    estado: "",
     importacao: "",
   });
+
+  function paramsQuadro() {
+    return { ...filtro, estado: app.praca };
+  }
 
   let colunas = $state([]);
   let opcoes = $state({});
@@ -54,7 +63,7 @@
 
   async function carregarAlertas() {
     try {
-      alertas = (await api("/painel")).alertas;
+      alertas = (await api(`/painel${consulta({ estado: app.praca })}`)).alertas;
     } catch {
       alertas = []; // faixa de aviso não derruba o quadro
     }
@@ -74,7 +83,7 @@
   async function carregar() {
     const meu = ++pedido;
     try {
-      const dados = await api(`/kanban${consulta(filtro)}`);
+      const dados = await api(`/kanban${consulta(paramsQuadro())}`);
       if (meu !== pedido) return; // filtro mudou enquanto isto vinha
       colunas = dados.colunas;
       erro = "";
@@ -86,14 +95,33 @@
   }
 
   async function carregarOpcoes() {
+    const q = consulta({ estado: app.praca });
     try {
-      opcoes = await api("/filtros");
+      opcoes = await api(`/filtros${q}`);
+      registrarEstadosDoBanco(opcoes.estados);
+      // Trocar de praça invalida escolhas de empresa/categoria/torre que só
+      // existiam na praça anterior.
+      for (const [chave, lista] of [
+        ["empresa", opcoes.empresas],
+        ["categoria", opcoes.categorias],
+        ["torre", opcoes.torres],
+      ]) {
+        if (filtro[chave] && !(lista ?? []).includes(filtro[chave])) {
+          filtro[chave] = "";
+        }
+      }
     } catch {
       return; // sem opções a barra segue com busca e prioridade
     }
     try {
       // Uma importação só não é escolha: o select não ajuda em nada.
-      importacoes = (await api("/importacoes")).itens.filter((i) => i.no_quadro > 0);
+      importacoes = (await api(`/importacoes${q}`)).itens.filter((i) => i.no_quadro > 0);
+      if (
+        filtro.importacao &&
+        !importacoes.some((i) => String(i.id) === filtro.importacao)
+      ) {
+        filtro.importacao = "";
+      }
     } catch {
       /* idem */
     }
@@ -248,7 +276,7 @@
 
   async function mandarParaLixeira(corpo) {
     try {
-      const dados = await postar(`/tickets/excluir-em-lote${consulta(filtro)}`, corpo);
+      const dados = await postar(`/tickets/excluir-em-lote${consulta(paramsQuadro())}`, corpo);
       sairSelecao();
       await carregar();
       carregarOpcoes();
@@ -334,17 +362,36 @@
     }
   }
 
-  // A Agenda pode mandar o usuário para cá já procurando por uma obra.
+  // Reage à troca de praça no topo (e roda na abertura) e a buscas vindas da Agenda/lateral.
+  let pracaAnterior = undefined;
   $effect(() => {
-    if (app.buscaPedida !== null) {
-      filtro.busca = app.buscaPedida;
+    const pracaAtual = app.praca;
+    const buscaExterna = app.buscaPedida;
+    const avisoImport = app.avisoQuadro;
+
+    if (avisoImport) {
+      avisoLote = avisoImport;
+      app.avisoQuadro = null;
+    }
+    if (buscaExterna !== null) {
+      filtro.busca = buscaExterna;
       app.buscaPedida = null;
+    }
+    if (pracaAtual !== pracaAnterior) {
+      if (pracaAnterior !== undefined) {
+        sairSelecao();
+        naAgenda = null;
+        alertasFechados = false;
+      }
+      pracaAnterior = pracaAtual;
+      carregarOpcoes();
+      carregar();
+      return;
+    }
+    if (buscaExterna !== null) {
       carregar();
     }
   });
-
-  carregarOpcoes();
-  carregar();
 </script>
 
 <svelte:window ondragover={rastrear} />
@@ -369,7 +416,7 @@
 
       <!-- Os selects abaixo saem dos valores que existem no banco; sem valor
            nenhum, a tela os esconde. Lista fixa seria dado inventado. -->
-      {#each [["instalador", "Todos os instaladores", opcoes.instaladores], ["empresa", "Todas as empresas", opcoes.empresas], ["categoria", "Todas as categorias", opcoes.categorias], ["torre", "Todas as torres", opcoes.torres], ["estado", "Todos os estados", opcoes.estados]] as [chave, rotulo, lista] (chave)}
+      {#each [["instalador", "Todos os instaladores", opcoes.instaladores], ["empresa", "Todas as empresas", opcoes.empresas], ["categoria", "Todas as categorias", opcoes.categorias], ["torre", "Todas as torres", opcoes.torres]] as [chave, rotulo, lista] (chave)}
         {#if lista?.length}
           <select class="campo" bind:value={filtro[chave]} onchange={carregar}>
             <option value="">{rotulo}</option>
@@ -632,6 +679,7 @@
     aoSalvar={aposSalvar}
     instaladores={opcoes.instaladores ?? []}
     empresas={opcoes.empresas ?? []}
+    pracaAtiva={app.praca}
   />
 </section>
 

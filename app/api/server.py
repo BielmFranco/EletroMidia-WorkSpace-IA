@@ -236,7 +236,12 @@ def criar_app(
         tabela = _ler_arquivo(pedido)
         with fabrica_sessao() as sessao:
             try:
-                resultado = importacao_service.preparar(sessao, tabela, pedido.mapa)
+                resultado = importacao_service.preparar(
+                    sessao,
+                    tabela,
+                    pedido.mapa,
+                    estado_padrao=pedido.estado_padrao,
+                )
             except DadosInvalidos as erro:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
@@ -268,6 +273,7 @@ def criar_app(
                 {"valor": valor, "linhas": linhas}
                 for valor, linhas in resultado.status_ignorados.most_common()
             ],
+            "estados": resultado.estados,
             "status": resultado.status().value,
         }
 
@@ -282,6 +288,7 @@ def criar_app(
                     nome_arquivo=pedido.nome,
                     tabela=tabela,
                     mapa=pedido.mapa,
+                    estado_padrao=pedido.estado_padrao,
                 )
             except DadosInvalidos as erro:
                 raise HTTPException(
@@ -293,6 +300,7 @@ def criar_app(
                 "criados": importacao.records_count,
                 "atualizados": importacao.updated_count,
                 "status": importacao.status.value,
+                "estados": list(getattr(importacao, "estados", [])),
             }
 
     # --- Kanban -------------------------------------------------------------
@@ -323,6 +331,18 @@ def criar_app(
     # só os primeiros N; sem isto, uma coluna com milhares de cards (uma grande
     # importação) trava o navegador e deixa cada recarga cara.
     LIMITE_CARDS = 200
+
+    def _uf_filtro(valor: str | None) -> str | None:
+        """Normaliza UF da query string (ex.: 'pe' -> 'PE'). Vazio = todas."""
+        if not valor or not valor.strip():
+            return None
+        uf = valor.strip().upper()
+        if len(uf) != 2 or not uf.isalpha():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Estado inválido: {valor!r}. Use a sigla, como PE, RS ou PR.",
+            )
+        return uf
 
     def _data_filtro(valor: str | None, campo: str) -> date | None:
         """Converte uma data vinda da query string. Formato errado é 400."""
@@ -385,10 +405,13 @@ def criar_app(
             (empresa, Ticket.assignee),
             (categoria, Ticket.category),
             (torre, Ticket.tower),
-            (estado, Ticket.state),
         ):
             if valor and valor.strip():
                 extras.append(coluna == valor.strip())
+
+        uf = _uf_filtro(estado)
+        if uf is not None:
+            extras.append(Ticket.state == uf)
 
         # Filtrar pela importação de origem é o que torna possível desfazer um
         # arquivo inteiro: filtra e manda tudo para a lixeira de uma vez.
@@ -584,25 +607,24 @@ def criar_app(
             return {"id": coluna_id, "movidos": movidos}
 
     @api.get("/filtros")
-    async def filtros() -> dict:
+    async def filtros(estado: str | None = None) -> dict:
         """Valores que existem no banco para montar os selects do quadro.
 
         Lista fixa seria dado inventado: instalador que nunca foi importado não
         pode aparecer como opção. Select sem valor nenhum a tela esconde.
         """
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
 
-            def distintos(coluna) -> list[str]:
-                consulta = (
-                    select(coluna)
-                    .where(
-                        Ticket.excluido_em.is_(None),
-                        coluna.is_not(None),
-                        coluna != "",
-                    )
-                    .distinct()
-                    .order_by(coluna)
-                )
+            def distintos(coluna, *, respeitar_praca: bool = True) -> list[str]:
+                conds = [
+                    Ticket.excluido_em.is_(None),
+                    coluna.is_not(None),
+                    coluna != "",
+                ]
+                if respeitar_praca and uf is not None:
+                    conds.append(Ticket.state == uf)
+                consulta = select(coluna).where(*conds).distinct().order_by(coluna)
                 return list(sessao.scalars(consulta))
 
             return {
@@ -613,16 +635,20 @@ def criar_app(
                 "empresas": distintos(Ticket.assignee),
                 "categorias": distintos(Ticket.category),
                 "torres": distintos(Ticket.tower),
-                "estados": distintos(Ticket.state),
+                "estados": distintos(Ticket.state, respeitar_praca=False),
             }
 
     # --- Instaladores -------------------------------------------------------
 
     @api.get("/instaladores")
-    async def listar_instaladores() -> dict:
+    async def listar_instaladores(estado: str | None = None) -> dict:
         """O cadastro de instaladores, com quantas obras cada um tem nos cards."""
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
-            obras = {i["nome"]: i["obras"] for i in agenda_service.instaladores(sessao)}
+            obras = {
+                i["nome"]: i["obras"]
+                for i in agenda_service.instaladores(sessao, estado=uf)
+            }
             return {
                 "itens": [
                     {"id": i.id, "nome": i.name, "obras": obras.get(i.name, 0)}
@@ -658,23 +684,27 @@ def criar_app(
             return {"id": instalador_id, "cards_com_o_nome": nos_cards}
 
     @api.get("/importacoes")
-    async def listar_importacoes() -> dict:
+    async def listar_importacoes(estado: str | None = None) -> dict:
         """Importações já feitas, da mais recente para a mais antiga.
 
         Alimenta o filtro "veio desta importação", que é como se desfaz um
         arquivo inteiro sem precisar achar os cards um a um.
         """
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
             linhas = sessao.scalars(
                 select(models.Importacao).order_by(models.Importacao.id.desc())
             ).all()
+            conds = [
+                Ticket.excluido_em.is_(None),
+                Ticket.source_import_id.is_not(None),
+            ]
+            if uf is not None:
+                conds.append(Ticket.state == uf)
             vivos = dict(
                 sessao.execute(
                     select(Ticket.source_import_id, func.count())
-                    .where(
-                        Ticket.excluido_em.is_(None),
-                        Ticket.source_import_id.is_not(None),
-                    )
+                    .where(*conds)
                     .group_by(Ticket.source_import_id)
                 ).all()
             )
@@ -765,16 +795,18 @@ def criar_app(
     # --- Agenda do instalador -----------------------------------------------
 
     @api.get("/agenda/instaladores")
-    async def agenda_instaladores() -> dict:
+    async def agenda_instaladores(estado: str | None = None) -> dict:
         """Instaladores com obra registrada, do que tem mais para o que tem menos."""
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
-            return {"itens": agenda_service.instaladores(sessao)}
+            return {"itens": agenda_service.instaladores(sessao, estado=uf)}
 
     @api.get("/agenda/empresas")
-    async def agenda_empresas() -> dict:
+    async def agenda_empresas(estado: str | None = None) -> dict:
         """Empresas responsáveis que aparecem em alguma obra."""
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
-            return {"itens": agenda_service.empresas(sessao)}
+            return {"itens": agenda_service.empresas(sessao, estado=uf)}
 
     def _semana(
         de: str | None,
@@ -782,7 +814,9 @@ def criar_app(
         agrupar: str,
         instalador: str | None,
         empresa: str | None,
+        estado: str | None = None,
     ) -> dict:
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
             try:
                 return agenda_service.semana(
@@ -792,6 +826,7 @@ def criar_app(
                     agrupar=agrupar,
                     instalador=instalador,
                     empresa=empresa,
+                    estado=uf,
                 )
             except DadosInvalidos as erro:
                 raise HTTPException(
@@ -805,9 +840,10 @@ def criar_app(
         agrupar: str = "instalador",
         instalador: str | None = None,
         empresa: str | None = None,
+        estado: str | None = None,
     ) -> dict:
         """A semana inteira de uma vez: uma linha por instalador ou empresa."""
-        return _semana(de, dias, agrupar, instalador, empresa)
+        return _semana(de, dias, agrupar, instalador, empresa, estado=estado)
 
     @api.get("/agenda/texto")
     async def agenda_texto(
@@ -816,34 +852,43 @@ def criar_app(
         agrupar: str = "instalador",
         instalador: str | None = None,
         empresa: str | None = None,
+        estado: str | None = None,
     ) -> dict:
         """A mesma semana em texto corrido, pronta para colar e enviar.
 
         O sistema não envia nada sozinho: não tem e-mail nem WhatsApp, e
         fingir que tem seria pior que não ter. O que ele faz é o preparo.
         """
-        dados = _semana(de, dias, agrupar, instalador, empresa)
+        dados = _semana(de, dias, agrupar, instalador, empresa, estado=estado)
         return {"texto": agenda_service.texto_da_semana(dados)}
 
     @api.get("/agenda/datas-no-titulo")
-    async def contar_datas_no_titulo() -> dict:
+    async def contar_datas_no_titulo(estado: str | None = None) -> dict:
         """Quantos cards sem período têm uma data escrita no próprio título."""
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
-            return {"cards": ticket_service.contar_datas_no_titulo(sessao)}
+            return {"cards": ticket_service.contar_datas_no_titulo(sessao, estado=uf)}
 
     @api.post("/agenda/datas-no-titulo")
-    async def preencher_datas_no_titulo() -> dict:
+    async def preencher_datas_no_titulo(estado: str | None = None) -> dict:
         """Grava nos cards sem período a data que está escrita no título."""
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
-            return {"preenchidos": ticket_service.preencher_datas_do_titulo(sessao)}
+            return {
+                "preenchidos": ticket_service.preencher_datas_do_titulo(
+                    sessao, estado=uf
+                )
+            }
 
     @api.get("/agenda")
     async def agenda(
         instalador: str,
         de: str | None = None,
         ate: str | None = None,
+        estado: str | None = None,
     ) -> dict:
         """Dia a dia do instalador: em quais dias há obra registrada e em quais não."""
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
             try:
                 return agenda_service.agenda(
@@ -851,6 +896,7 @@ def criar_app(
                     instalador=instalador,
                     de=_data_filtro(de, "de"),
                     ate=_data_filtro(ate, "ate"),
+                    estado=uf,
                 )
             except DadosInvalidos as erro:
                 raise HTTPException(
@@ -912,12 +958,13 @@ def criar_app(
         }
 
     @api.get("/lixeira")
-    async def lixeira() -> dict:
+    async def lixeira(estado: str | None = None) -> dict:
         """Cards excluídos, do mais recente para o mais antigo."""
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
-            itens = ticket_service.listar_excluidos(sessao)
+            itens = ticket_service.listar_excluidos(sessao, estado=uf)
             return {
-                "total": ticket_service.contar_excluidos(sessao),
+                "total": ticket_service.contar_excluidos(sessao, estado=uf),
                 "itens": [_lixeira_json(t) for t in itens],
                 "limite": ticket_service.LIMITE_LIXEIRA,
             }
@@ -955,12 +1002,17 @@ def criar_app(
             return {"id": ticket_id, "apagado": True}
 
     @api.delete("/lixeira")
-    async def esvaziar() -> dict:
-        """Esvazia a lixeira. Apaga todos os cards excluídos, sem volta."""
+    async def esvaziar(estado: str | None = None) -> dict:
+        """Esvazia a lixeira (ou só os cards da praça filtrada), sem volta."""
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
-            apagados = ticket_service.esvaziar_lixeira(sessao)
+            apagados = ticket_service.esvaziar_lixeira(sessao, estado=uf)
         if apagados:
-            log.warning("Lixeira esvaziada: %s card(s) apagados de vez", apagados)
+            log.warning(
+                "Lixeira esvaziada (%s): %s card(s) apagados de vez",
+                uf or "todas",
+                apagados,
+            )
         return {"apagados": apagados}
 
     @api.post("/tickets/{ticket_id}/mover")
@@ -983,25 +1035,30 @@ def criar_app(
     # --- Dashboard ----------------------------------------------------------
 
     @api.get("/dashboard")
-    async def dashboard() -> dict:
+    async def dashboard(estado: str | None = None) -> dict:
         """Indicadores calculados do banco: total, prioridade, coluna, responsável, dia."""
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
-            return dashboard_service.resumo(sessao)
+            return dashboard_service.resumo(sessao, estado=uf)
 
     # --- Painel de abertura ----------------------------------------------------
 
     @api.get("/painel")
-    async def painel() -> dict:
+    async def painel(estado: str | None = None) -> dict:
         """Indicadores do topo do painel e os alertas, todos do banco."""
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
-            return painel_service.visao(sessao)
+            return painel_service.visao(sessao, estado=uf)
 
     @api.get("/painel/dia")
-    async def painel_dia(data: str | None = None) -> dict:
+    async def painel_dia(data: str | None = None, estado: str | None = None) -> dict:
         """O que aconteceu num dia: saldo, histórico e instalações."""
+        uf = _uf_filtro(estado)
         with fabrica_sessao() as sessao:
             try:
-                return painel_service.dia(sessao, _data_filtro(data, "data"))
+                return painel_service.dia(
+                    sessao, _data_filtro(data, "data"), estado=uf
+                )
             except DadosInvalidos as erro:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST, detail=str(erro)
@@ -1137,6 +1194,7 @@ def criar_app(
                 fabrica_sessao,
                 entrada.texto,
                 entrada.conversa_id,
+                estado=entrada.estado,
             )
         except ConfiguracaoInvalida as erro:
             raise HTTPException(
