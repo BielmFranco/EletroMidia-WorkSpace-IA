@@ -1,4 +1,4 @@
-# Kanban-IA — AI Demand Manager
+# Eletromidia WorkSpace — AI Demand Manager
 
 Aplicação desktop *local-first* para Windows (interface **Eletromidia Workspace**) que transforma relatórios operacionais em planilhas (`.xlsx` e `.csv`) em gestão visual: quadro Kanban, agenda semanal de campo por instalador, panorama de indicadores calculados diretamente do banco e um assistente de IA (**Consultor**) com execução local ou em nuvem e aprovação humana obrigatória para alterações.
 
