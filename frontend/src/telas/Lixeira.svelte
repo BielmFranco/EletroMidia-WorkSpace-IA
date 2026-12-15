@@ -2,7 +2,8 @@
   // Excluir um card nunca apagou nada: a linha fica no banco com `excluido_em`.
   // Esta tela é o que torna isso visível e reversível — e o único lugar da
   // interface que apaga de verdade.
-  import { api, apagar } from "../lib/api.js";
+  import { api, apagar, consulta } from "../lib/api.js";
+  import { app } from "../lib/estado.svelte.js";
   import { dataLegivel } from "../lib/formato.js";
   import ListaItem from "../componentes/ListaItem.svelte";
 
@@ -18,7 +19,7 @@
     erro = "";
     armado = null;
     try {
-      dados = await api("/lixeira");
+      dados = await api(`/lixeira${consulta({ estado: app.praca })}`);
     } catch (falha) {
       erro = `Não foi possível ler a lixeira: ${falha.message}`;
     }
@@ -61,7 +62,7 @@
     }
     ocupado = true;
     try {
-      const feito = await apagar("/lixeira");
+      const feito = await apagar(`/lixeira${consulta({ estado: app.praca })}`);
       erro = "";
       aviso = `${feito.apagados} card(s) apagados em definitivo.`;
       await carregar();
@@ -74,11 +75,15 @@
   }
 
   function detalhe(item) {
+    const praca = item.state ? `${item.state} · ` : "";
     const numero = item.external_id ? ` · Nº ${item.external_id}` : "";
-    return `${item.coluna}${numero} · excluído em ${dataLegivel(item.excluido_em)}`;
+    return `${praca}${item.coluna}${numero} · excluído em ${dataLegivel(item.excluido_em)}`;
   }
 
-  carregar();
+  $effect(() => {
+    void app.praca;
+    carregar();
+  });
 </script>
 
 <section class="view">
@@ -102,7 +107,11 @@
           disabled={ocupado}
           onclick={esvaziar}
         >
-          {armado === "tudo" ? "Confirmar: apaga tudo para sempre" : "Esvaziar lixeira"}
+          {armado === "tudo"
+            ? `Confirmar: apaga ${app.praca ? `os de ${app.praca}` : "tudo"} para sempre`
+            : app.praca
+              ? `Esvaziar lixeira (${app.praca})`
+              : "Esvaziar lixeira"}
         </button>
       </div>
     {/if}

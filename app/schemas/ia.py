@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from app.schemas.ticket import _uf
+
 
 class MensagemEntrada(BaseModel):
     """Uma mensagem do usuário para o assistente, numa conversa opcional."""
@@ -12,6 +14,8 @@ class MensagemEntrada(BaseModel):
 
     texto: str
     conversa_id: int | None = None
+    # Praça ativa no topo da interface (ex.: "PE", "RS", "PR"). None = todas.
+    estado: str | None = None
 
     @field_validator("texto")
     @classmethod
@@ -20,3 +24,8 @@ class MensagemEntrada(BaseModel):
         if not valor:
             raise ValueError("A mensagem não pode ser vazia.")
         return valor
+
+    @field_validator("estado")
+    @classmethod
+    def _validar_estado(cls, valor: str | None) -> str | None:
+        return _uf(valor)

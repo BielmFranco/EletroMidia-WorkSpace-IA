@@ -1,6 +1,11 @@
 <script>
   import { api, postar } from "../lib/api.js";
-  import { carregarSaude } from "../lib/estado.svelte.js";
+  import {
+    app,
+    PRACAS_FIXAS,
+    carregarSaude,
+    irParaQuadroDaImportacao,
+  } from "../lib/estado.svelte.js";
   import { chaveValor, semAcento } from "../lib/formato.js";
 
   // Campos do ticket que o usuário pode alimentar da planilha. `obrigatorio`
@@ -31,6 +36,8 @@
   let erro = $state("");
   let sucesso = $state("");
   let ocupado = $state(false);
+  // Usada só quando a planilha não traz coluna de Estado (UF).
+  let pracaSemColuna = $state(app.praca || "PE");
 
   /** Lê o arquivo escolhido e devolve o conteúdo em base64. */
   async function lerBase64(file) {
@@ -142,6 +149,19 @@
     return saida;
   }
 
+  function corpoPedido() {
+    const m = montarMapa();
+    const corpo = {
+      nome: arquivo.nome,
+      conteudo_b64: arquivo.conteudo_b64,
+      mapa: m,
+    };
+    if (!m.state && pracaSemColuna) {
+      corpo.estado_padrao = pracaSemColuna;
+    }
+    return corpo;
+  }
+
   async function verPrevia() {
     erro = "";
     sucesso = "";
@@ -151,11 +171,7 @@
     }
     ocupado = true;
     try {
-      previa = await postar("/importacoes/previa", {
-        nome: arquivo.nome,
-        conteudo_b64: arquivo.conteudo_b64,
-        mapa: montarMapa(),
-      });
+      previa = await postar("/importacoes/previa", corpoPedido());
     } catch (falha) {
       erro = falha.message;
     } finally {
@@ -167,15 +183,21 @@
     erro = "";
     ocupado = true;
     try {
-      const feito = await postar("/importacoes", {
-        nome: arquivo.nome,
-        conteudo_b64: arquivo.conteudo_b64,
-        mapa: montarMapa(),
-      });
+      const feito = await postar("/importacoes", corpoPedido());
       const atualizados = feito.atualizados ? `, ${feito.atualizados} atualizada(s)` : "";
-      sucesso = `Importação ${feito.status}: ${feito.criados} demanda(s) gravada(s)${atualizados}.`;
+      const estados = feito.estados ?? [];
+      const sufixoPraca =
+        estados.length === 1
+          ? ` · Praça ${estados[0]}`
+          : estados.length > 1
+            ? ` · Praças ${estados.join(", ")}`
+            : "";
+      const mensagem = `Importação ${feito.status}: ${feito.criados} demanda(s) gravada(s)${atualizados}${sufixoPraca}.`;
+      sucesso = mensagem;
       previa = null; // prévia consumida
       carregarSaude();
+      // Salta direto para o Kanban isolado da praça importada.
+      irParaQuadroDaImportacao(mensagem, estados);
     } catch (falha) {
       erro = falha.message;
     } finally {
@@ -244,6 +266,27 @@
           {/each}
         </dl>
 
+        {#if !mapa.state}
+          <div class="status">
+            <h4>Praça das demandas</h4>
+            <p class="nota">
+              Esta planilha não tem coluna de Estado (UF) mapeada. Escolha a
+              praça onde os cards entram para não misturar com outros estados.
+            </p>
+            <dl class="mapa">
+              <dt>Praça destino</dt>
+              <dd>
+                <select bind:value={pracaSemColuna}>
+                  {#each PRACAS_FIXAS as sigla (sigla)}
+                    <option value={sigla}>{sigla}</option>
+                  {/each}
+                  <option value="">Sem praça definida</option>
+                </select>
+              </dd>
+            </dl>
+          </div>
+        {/if}
+
         {#if valoresStatus}
           <div class="status">
             <h4>Situação da planilha para coluna do quadro</h4>
@@ -273,6 +316,17 @@
     {#if previa}
       <div class="etapa">
         <h3>Prévia</h3>
+        {#if previa.estados?.length === 1}
+          <p class="preset">
+            Praça identificada: <strong>{previa.estados[0]}</strong>. Ao
+            importar, o sistema abrirá automaticamente o Kanban de {previa.estados[0]}.
+          </p>
+        {:else if (previa.estados?.length ?? 0) > 1}
+          <p class="nota">
+            Praças na planilha: <strong>{previa.estados.join(", ")}</strong>. Ao
+            importar, o quadro abrirá em Todas as praças.
+          </p>
+        {/if}
         <ul class="resumo">
           <li class="ok"><span class="num">{previa.validos}</span>entram</li>
           <li class="upd"><span class="num">{previa.atualizados ?? 0}</span>atualizam</li>

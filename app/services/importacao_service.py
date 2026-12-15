@@ -72,6 +72,12 @@ class PreviaImportacao:
     # e quantas linhas trouxeram cada um. Essas linhas entram, mas na primeira
     # coluna — a tela avisa antes de o usuário confirmar.
     status_ignorados: Counter[str] = field(default_factory=Counter)
+    # Praças (UFs) detectadas nas linhas válidas/atualizadas desta planilha.
+    estados_vistos: set[str] = field(default_factory=set)
+
+    @property
+    def estados(self) -> list[str]:
+        return sorted(self.estados_vistos)
 
     @property
     def total(self) -> int:
@@ -95,17 +101,43 @@ class PreviaImportacao:
         return StatusImportacao.CONCLUIDA
 
 
-def _externos_existentes(sessao: Session) -> dict[str, models.Ticket]:
-    """Tickets vivos com identificador da planilha, indexados por ele.
+def _externos_existentes(sessao: Session) -> dict[str, list[models.Ticket]]:
+    """Tickets vivos com identificador da planilha, agrupados por `external_id`.
 
-    É a base da reimportação: achar aqui significa que a demanda já está no
-    quadro, e o que vem da planilha atualiza o card em vez de criar outro.
+    Separar por `state` quando ambos têm UF evita que uma planilha de RS com o
+    mesmo código sobrescreva um card de PE (ou vice-versa). Quando um dos lados
+    não tem UF, ainda casa normalmente para não duplicar reimportação antiga.
     """
     consulta = select(models.Ticket).where(
         models.Ticket.external_id.is_not(None),
         models.Ticket.excluido_em.is_(None),
     )
-    return {t.external_id: t for t in sessao.scalars(consulta) if t.external_id}
+    por_ext: dict[str, list[models.Ticket]] = {}
+    for t in sessao.scalars(consulta):
+        if t.external_id:
+            por_ext.setdefault(t.external_id, []).append(t)
+    return por_ext
+
+
+def _achar_existente(
+    existentes: dict[str, list[models.Ticket]],
+    externo: str | None,
+    estado: str | None,
+) -> models.Ticket | None:
+    if not isinstance(externo, str) or not externo:
+        return None
+    candidatos = existentes.get(externo, [])
+    if not candidatos:
+        return None
+    if estado:
+        for t in candidatos:
+            if t.state == estado:
+                return t
+        for t in candidatos:
+            if t.state is None:
+                return t
+        return None
+    return candidatos[0]
 
 
 # Campos que a planilha manda, quando mapeados. O que o usuário escreveu só no
@@ -181,6 +213,8 @@ def _campos_da_linha(
     mapa: MapeamentoColunas,
     posicao: dict[str, int],
     destinos: dict[str, int],
+    *,
+    estado_padrao: str | None = None,
 ) -> tuple[dict[str, object], str | None]:
     """Monta os campos do ticket a partir de uma linha, já normalizando tipos.
 
@@ -215,6 +249,8 @@ def _campos_da_linha(
         campos["tower"] = valor(mapa.tower)
     if mapa.state:
         campos["state"] = valor(mapa.state)
+    if not campos.get("state") and estado_padrao:
+        campos["state"] = estado_padrao
 
     bruto_prioridade = valor(mapa.priority) if mapa.priority else None
     if bruto_prioridade is not None:
@@ -294,27 +330,27 @@ def valores_da_coluna(
 
 
 def preparar(
-    sessao: Session, tabela: TabelaPlanilha, mapa: MapeamentoColunas
+    sessao: Session,
+    tabela: TabelaPlanilha,
+    mapa: MapeamentoColunas,
+    *,
+    estado_padrao: str | None = None,
 ) -> PreviaImportacao:
     """Valida linha a linha sem gravar. Classifica em válido, rejeitado, duplicado."""
     posicao = _indices(tabela, mapa)
     existentes = _externos_existentes(sessao)
     destinos = _destinos(sessao) if mapa.status else {}
-    vistos_no_arquivo: set[str] = set()
+    vistos_no_arquivo: set[tuple[str, str]] = set()
     previa = PreviaImportacao()
+    uf_padrao = estado_padrao.strip().upper() if estado_padrao and estado_padrao.strip() else None
 
     for numero, linha in enumerate(tabela.linhas, start=1):
         try:
-            campos, status_ignorado = _campos_da_linha(linha, mapa, posicao, destinos)
+            campos, status_ignorado = _campos_da_linha(
+                linha, mapa, posicao, destinos, estado_padrao=uf_padrao
+            )
         except DadosInvalidos as erro:
             previa.rejeitados.append(LinhaRejeitada(numero, str(erro)))
-            continue
-
-        externo = campos.get("external_id")
-        # A mesma obra duas vezes no mesmo arquivo continua sendo duplicata:
-        # não dá para saber qual das duas linhas vale.
-        if isinstance(externo, str) and externo in vistos_no_arquivo:
-            previa.duplicados.append(numero)
             continue
 
         try:
@@ -323,13 +359,26 @@ def preparar(
             previa.rejeitados.append(LinhaRejeitada(numero, _motivo(erro)))
             continue
 
-        existente = existentes.get(externo) if isinstance(externo, str) else None
+        externo = ticket.external_id
+        chave_arquivo = (ticket.state or "", externo) if isinstance(externo, str) else None
+        # A mesma obra duas vezes no mesmo arquivo continua sendo duplicata:
+        # não dá para saber qual das duas linhas vale.
+        if chave_arquivo is not None and chave_arquivo in vistos_no_arquivo:
+            previa.duplicados.append(numero)
+            if ticket.state:
+                previa.estados_vistos.add(ticket.state)
+            continue
+
+        existente = _achar_existente(existentes, externo, ticket.state)
         if existente is not None:
             mudou = _diferencas(existente, ticket, set(campos))
             coluna_nova = (
                 ticket.status_id is not None
                 and ticket.status_id != existente.status_id
             )
+            uf_efetiva = ticket.state or existente.state
+            if uf_efetiva:
+                previa.estados_vistos.add(uf_efetiva)
             if mudou or coluna_nova:
                 previa.atualizados.append(
                     LinhaAtualizada(
@@ -343,14 +392,17 @@ def preparar(
             else:
                 # Já está igual: reimportar não tem o que fazer com esta linha.
                 previa.duplicados.append(numero)
-            vistos_no_arquivo.add(externo)
+            if chave_arquivo is not None:
+                vistos_no_arquivo.add(chave_arquivo)
             continue
 
         previa.validos.append(ticket)
+        if ticket.state:
+            previa.estados_vistos.add(ticket.state)
         if status_ignorado is not None:
             previa.status_ignorados[status_ignorado] += 1
-        if isinstance(externo, str):
-            vistos_no_arquivo.add(externo)
+        if chave_arquivo is not None:
+            vistos_no_arquivo.add(chave_arquivo)
 
     return previa
 
@@ -371,6 +423,7 @@ def executar(
     nome_arquivo: str,
     tabela: TabelaPlanilha,
     mapa: MapeamentoColunas,
+    estado_padrao: str | None = None,
 ) -> models.Importacao:
     """Grava os tickets válidos e a linha de importação numa transação única.
 
@@ -378,7 +431,7 @@ def executar(
     (concluída, parcial ou erro). Nada é gravado parcialmente: um erro no meio
     desfaz o lote inteiro.
     """
-    previa = preparar(sessao, tabela, mapa)
+    previa = preparar(sessao, tabela, mapa, estado_padrao=estado_padrao)
 
     importacao = models.Importacao(
         filename=nome_arquivo,
@@ -395,9 +448,12 @@ def executar(
             sessao, dados, origem=OrigemAlteracao.IMPORTACAO, commit=False
         )
 
-    _aplicar_atualizacoes(sessao, tabela, mapa, previa)
+    _aplicar_atualizacoes(
+        sessao, tabela, mapa, previa, estado_padrao=estado_padrao
+    )
 
     sessao.commit()
+    importacao.estados = previa.estados  # type: ignore[attr-defined]
     return importacao
 
 
@@ -406,6 +462,8 @@ def _aplicar_atualizacoes(
     tabela: TabelaPlanilha,
     mapa: MapeamentoColunas,
     previa: PreviaImportacao,
+    *,
+    estado_padrao: str | None = None,
 ) -> None:
     """Grava no card existente o que mudou na planilha.
 
@@ -415,10 +473,13 @@ def _aplicar_atualizacoes(
     """
     posicao = _indices(tabela, mapa)
     destinos = _destinos(sessao) if mapa.status else {}
+    uf_padrao = estado_padrao.strip().upper() if estado_padrao and estado_padrao.strip() else None
 
     for atualizacao in previa.atualizados:
         linha = tabela.linhas[atualizacao.linha - 1]
-        campos, _ = _campos_da_linha(linha, mapa, posicao, destinos)
+        campos, _ = _campos_da_linha(
+            linha, mapa, posicao, destinos, estado_padrao=uf_padrao
+        )
         dados = TicketCriar(**campos)
 
         if atualizacao.campos:

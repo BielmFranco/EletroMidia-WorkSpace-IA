@@ -43,8 +43,19 @@ ROTULO_SEM_INSTALADOR = "Sem instalador"
 ROTULO_SEM_EMPRESA = "Sem empresa"
 
 
+def _uf_limpa(estado: str | None) -> str | None:
+    if not estado or not estado.strip():
+        return None
+    return estado.strip().upper()
+
+
 def _vivos():
     return Ticket.excluido_em.is_(None)
+
+
+def _condicoes_estado(estado: str | None) -> list:
+    uf = _uf_limpa(estado)
+    return [Ticket.state == uf] if uf else []
 
 
 # --- Tipo de serviço --------------------------------------------------------
@@ -85,17 +96,17 @@ def tipo_servico(ticket: Ticket) -> str | None:
 # --- Listas que alimentam a tela -------------------------------------------
 
 
-def _distintos(sessao: Session, coluna) -> list[dict]:
+def _distintos(sessao: Session, coluna, *, estado: str | None = None) -> list[dict]:
     consulta = (
         select(coluna, func.count())
-        .where(_vivos(), coluna.is_not(None), coluna != "")
+        .where(_vivos(), coluna.is_not(None), coluna != "", *_condicoes_estado(estado))
         .group_by(coluna)
         .order_by(func.count().desc(), coluna)
     )
     return [{"nome": nome, "obras": total} for nome, total in sessao.execute(consulta)]
 
 
-def instaladores(sessao: Session) -> list[dict]:
+def instaladores(sessao: Session, *, estado: str | None = None) -> list[dict]:
     """Instaladores cadastrados e os que aparecem em obra, com quantas obras cada um tem.
 
     O cadastro entra mesmo sem obra nenhuma: a operação escolhe o instalador
@@ -103,7 +114,7 @@ def instaladores(sessao: Session) -> list[dict]:
     """
     cadastro = instalador_service.nomes(sessao)
     contagem: dict[str, int] = {}
-    for item in _distintos(sessao, Ticket.installer):
+    for item in _distintos(sessao, Ticket.installer, estado=estado):
         nome = instalador_service.canonico(item["nome"], cadastro)
         contagem[nome] = contagem.get(nome, 0) + item["obras"]
     lista = [
@@ -114,9 +125,9 @@ def instaladores(sessao: Session) -> list[dict]:
     return lista
 
 
-def empresas(sessao: Session) -> list[dict]:
+def empresas(sessao: Session, *, estado: str | None = None) -> list[dict]:
     """Empresas responsáveis que aparecem em alguma obra."""
-    return _distintos(sessao, Ticket.assignee)
+    return _distintos(sessao, Ticket.assignee, estado=estado)
 
 
 def _periodo(de: date | None, ate: date | None) -> tuple[date, date]:
@@ -156,12 +167,14 @@ def agenda(
     instalador: str,
     de: date | None = None,
     ate: date | None = None,
+    estado: str | None = None,
 ) -> dict:
     """Dia a dia de um instalador no período, com as obras de cada dia."""
     instalador = instalador.strip()
     if not instalador:
         raise DadosInvalidos("Escolha um instalador.")
     de, ate = _periodo(de, ate)
+    cond_uf = _condicoes_estado(estado)
 
     # Interseção, não "começa dentro": uma obra de 16/11 a 27/11 tem que
     # aparecer numa consulta do dia 20, e `start_date BETWEEN de AND ate` a
@@ -173,6 +186,7 @@ def agenda(
         Ticket.end_date.is_not(None),
         Ticket.start_date <= ate,
         Ticket.end_date >= de,
+        *cond_uf,
     )
     obras = list(sessao.scalars(consulta))
 
@@ -198,6 +212,7 @@ def agenda(
             _vivos(),
             Ticket.installer.in_(instalador_service.variantes(sessao, instalador)),
             Ticket.start_date.is_(None),
+            *cond_uf,
         )
     )
 
@@ -234,6 +249,7 @@ def semana(
     agrupar: str = "instalador",
     instalador: str | None = None,
     empresa: str | None = None,
+    estado: str | None = None,
 ) -> dict:
     """A grade da semana: uma linha por instalador (ou empresa), dia a dia.
 
@@ -247,6 +263,7 @@ def semana(
 
     comeco = inicio_da_semana(de or date.today())
     fim = comeco + timedelta(days=dias - 1)
+    uf = _uf_limpa(estado)
 
     filtros = [
         _vivos(),
@@ -254,6 +271,7 @@ def semana(
         Ticket.end_date.is_not(None),
         Ticket.start_date <= fim,
         Ticket.end_date >= comeco,
+        *_condicoes_estado(uf),
     ]
     if instalador:
         filtros.append(Ticket.installer.in_(instalador_service.variantes(sessao, instalador)))
@@ -359,9 +377,10 @@ def semana(
         "de": comeco.isoformat(),
         "ate": fim.isoformat(),
         "agrupar": agrupar,
+        "estado": uf,
         "dias": dias_json,
         "linhas": linhas,
-        "resumo": _resumo(sessao, obras, linhas, dias_json, agrupar),
+        "resumo": _resumo(sessao, obras, linhas, dias_json, agrupar, estado=uf),
     }
 
 
@@ -371,6 +390,8 @@ def _resumo(
     linhas: list[dict],
     dias: list[dict],
     agrupar: str,
+    *,
+    estado: str | None = None,
 ) -> dict:
     """Os números que a tela mostra antes de qualquer clique.
 
@@ -389,7 +410,11 @@ def _resumo(
     sem_data = sessao.scalar(
         select(func.count())
         .select_from(Ticket)
-        .where(_vivos(), or_(Ticket.start_date.is_(None), Ticket.end_date.is_(None)))
+        .where(
+            _vivos(),
+            or_(Ticket.start_date.is_(None), Ticket.end_date.is_(None)),
+            *_condicoes_estado(estado),
+        )
     )
 
     return {
@@ -425,8 +450,10 @@ def _dia_br(iso: str) -> str:
 def texto_da_semana(dados: dict) -> str:
     """A grade da semana como texto corrido, para colar onde for preciso."""
     de, ate = dados["de"], dados["ate"]
+    uf = dados.get("estado")
+    prefixo = f"AGENDA {uf}" if uf else "AGENDA"
     linhas_texto = [
-        f"AGENDA {_dia_br(de).split()[1]} a {_dia_br(ate).split()[1]}",
+        f"{prefixo} {_dia_br(de).split()[1]} a {_dia_br(ate).split()[1]}",
         "",
     ]
 

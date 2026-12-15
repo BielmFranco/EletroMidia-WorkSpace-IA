@@ -1,4 +1,5 @@
 import { postar } from "./api.js";
+import { app } from "./estado.svelte.js";
 
 // A conversa do Consultor mora aqui, fora da tela. Antes ela vivia dentro do
 // componente: trocar de aba no meio de uma resposta desmontava a tela, a
@@ -32,6 +33,7 @@ export async function enviarPergunta(mensagem) {
   try {
     const corpo = { texto: pergunta };
     if (chat.conversa) corpo.conversa_id = chat.conversa;
+    if (app.praca) corpo.estado = app.praca;
     const dados = await postar("/ia/mensagem", corpo);
     chat.conversa = dados.conversa_id;
     const ferramentas = dados.ferramentas ?? [];
