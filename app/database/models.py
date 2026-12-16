@@ -209,6 +209,7 @@ class Ticket(Base):
     # consulta, e juntá-los inviabilizaria a agenda.
     installer: Mapped[str | None] = mapped_column(String(160), nullable=True)
     tower: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    address: Mapped[str | None] = mapped_column(String(300), nullable=True)
     # UF da obra. Campo próprio porque a operação atravessa estados e isso é um
     # eixo de consulta ("o que está em PE?"), não a categoria do card.
     state: Mapped[str | None] = mapped_column(String(2), nullable=True)

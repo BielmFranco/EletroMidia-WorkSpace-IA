@@ -149,6 +149,7 @@ def _obra_json(ticket: Ticket) -> dict:
         "title": ticket.title,
         "tipo": tipo_servico(ticket),
         "tower": ticket.tower,
+        "address": ticket.address,
         "assignee": ticket.assignee,
         "installer": ticket.installer,
         "state": ticket.state,
@@ -477,10 +478,13 @@ def texto_da_semana(dados: dict) -> str:
                 titulo = f"{titulo} - Torre {torre}"
             inicio = _data_br(obra.get("start_date"))
             termino = _data_br(obra.get("end_date") or obra.get("start_date"))
+            endereco = (obra.get("address") or "").strip()
+            linha_endereco = f"Endereço: {endereco}" if endereco else "Endereço:"
             empresa = (obra.get("assignee") or "").strip() or "Não informada"
             linhas_texto.extend(
                 [
                     titulo,
+                    linha_endereco,
                     f"Data de Início: {inicio}",
                     f"Previsão de Término: {termino}",
                     f"Empresa de Elevador: {empresa}",

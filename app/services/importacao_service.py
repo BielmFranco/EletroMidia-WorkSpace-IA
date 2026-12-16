@@ -152,6 +152,7 @@ CAMPOS_DA_PLANILHA = (
     "category",
     "installer",
     "tower",
+    "address",
     "state",
     "start_date",
     "end_date",
@@ -247,6 +248,8 @@ def _campos_da_linha(
         campos["installer"] = valor(mapa.installer)
     if mapa.tower:
         campos["tower"] = valor(mapa.tower)
+    if mapa.address:
+        campos["address"] = valor(mapa.address)
     if mapa.state:
         campos["state"] = valor(mapa.state)
     if not campos.get("state") and estado_padrao:

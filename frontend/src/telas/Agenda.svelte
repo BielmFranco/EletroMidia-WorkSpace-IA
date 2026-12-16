@@ -162,6 +162,7 @@
       ["Quando", periodoObra(o)],
       ["Instalador", o.installer],
       ["Empresa", o.assignee],
+      ["Endereço", o.address],
       ["Torre", o.tower],
       ["Estado", o.state],
       ["Categoria", o.category],
