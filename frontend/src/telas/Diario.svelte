@@ -1,34 +1,38 @@
 <script>
   import { api, postar, corrigir, apagar, consulta } from "../lib/api.js";
   import { app, irPara, verNaAgenda } from "../lib/estado.svelte.js";
-  import { isoHoje, rotuloDia, dataLegivel } from "../lib/formato.js";
-  import { markdownSeguro } from "../lib/markdown.js";
+  import { isoHoje, rotuloDia } from "../lib/formato.js";
+  import PastaCaderno from "../componentes/diario/PastaCaderno.svelte";
+  import EditorDiario from "../componentes/diario/EditorDiario.svelte";
+  import ListaEntradasDiario from "../componentes/diario/ListaEntradasDiario.svelte";
 
   const CADERNOS = [
     {
       id: "painel_geral",
       titulo: "Painel Geral",
-      subtitulo: "Resumo do quadro + leitura cruzada com IA",
-      especial: true,
+      etiquetaPrevia: "Resumo operacional",
     },
     {
       id: "anotacoes",
       titulo: "Anotações do dia",
-      subtitulo: "Registro livre por data e observações de campo",
+      etiquetaPrevia: "Registros diários",
     },
     {
       id: "pauta",
       titulo: "Pauta de reunião",
-      subtitulo: "Data, tópicos, decisões e pendências",
+      etiquetaPrevia: "Reuniões e decisões",
     },
     {
       id: "lembretes",
       titulo: "Importante / Lembretes",
-      subtitulo: "Notas prioritárias sem data obrigatória",
+      etiquetaPrevia: "Lembretes prioritários",
     },
   ];
 
-  let cadernoAtivo = $state("painel_geral");
+  // null = grade de 4 pastas; string = visão dedicada do caderno aberto
+  let cadernoAberto = $state(null);
+  let escrevendo = $state(false);
+  let busca = $state("");
   let resumo = $state(null);
   let entradas = $state([]);
   let erro = $state("");
@@ -37,8 +41,8 @@
   let segundos = $state(0);
   let diasContexto = $state(7);
   let editandoId = $state(null);
+  let editor = $state(null);
 
-  // Formulário compartilhado entre os cadernos (limpo ao trocar de card).
   let form = $state({
     data_referencia: isoHoje(),
     titulo: "",
@@ -53,12 +57,30 @@
   const hoje = $derived(resumo?.hoje ?? null);
   const ia = $derived(resumo?.ia ?? null);
   const contagens = $derived(resumo?.contagens ?? {});
+  const previas = $derived(resumo?.previas ?? {});
   const cadernoInfo = $derived(
-    CADERNOS.find((c) => c.id === cadernoAtivo) ?? CADERNOS[0],
+    CADERNOS.find((c) => c.id === cadernoAberto) ?? CADERNOS[0],
   );
 
+  const entradasFiltradas = $derived.by(() => {
+    const termo = busca.trim().toLowerCase();
+    if (!termo) return entradas;
+    return entradas.filter((item) => {
+      const campos = [
+        item.titulo,
+        item.conteudo,
+        item.data_referencia,
+        item.detalhes?.topicos,
+        item.detalhes?.decisoes,
+        item.detalhes?.pendencias,
+        item.resposta_ia,
+      ];
+      return campos.some((valor) => valor && String(valor).toLowerCase().includes(termo));
+    });
+  });
+
   $effect(() => {
-    if (!salvando || cadernoAtivo !== "painel_geral") {
+    if (!salvando || cadernoAberto !== "painel_geral") {
       segundos = 0;
       return;
     }
@@ -70,7 +92,7 @@
     return () => clearInterval(relogio);
   });
 
-  function limparForm(paraCaderno = cadernoAtivo) {
+  function limparForm(paraCaderno = cadernoAberto) {
     editandoId = null;
     form = {
       data_referencia: paraCaderno === "lembretes" ? "" : isoHoje(),
@@ -95,7 +117,8 @@
     }
   }
 
-  async function carregarEntradas(alvo = cadernoAtivo) {
+  async function carregarEntradas(alvo = cadernoAberto) {
+    if (!alvo) return;
     try {
       const dados = await api(
         `/diario/entradas${consulta({ caderno: alvo, estado: app.praca })}`,
@@ -107,13 +130,35 @@
     }
   }
 
-  function trocarCaderno(id) {
-    if (cadernoAtivo === id) return;
-    cadernoAtivo = id;
+  function abrirCaderno(id, abrirEditor = false) {
+    cadernoAberto = id;
+    escrevendo = abrirEditor;
+    busca = "";
     aviso = "";
     erro = "";
     limparForm(id);
     carregarEntradas(id);
+    if (abrirEditor) {
+      queueMicrotask(() => editor?.focar());
+    }
+  }
+
+  function voltarParaDiario() {
+    cadernoAberto = null;
+    escrevendo = false;
+    busca = "";
+    editandoId = null;
+    aviso = "";
+    erro = "";
+    carregarResumo();
+  }
+
+  function abrirNovaEntrada() {
+    aviso = "";
+    erro = "";
+    limparForm(cadernoAberto);
+    escrevendo = true;
+    queueMicrotask(() => editor?.focar());
   }
 
   function iniciarEdicao(item) {
@@ -129,16 +174,24 @@
       pendencias: item.detalhes?.pendencias ?? "",
       prioritario: Boolean(item.prioritario),
     };
+    escrevendo = true;
+    queueMicrotask(() => editor?.focar());
+  }
+
+  function cancelarEscrita() {
+    limparForm(cadernoAberto);
+    escrevendo = false;
   }
 
   async function salvar(evento) {
     evento.preventDefault();
+    if (!cadernoAberto) return;
     erro = "";
     aviso = "";
     salvando = true;
     try {
       const detalhes =
-        cadernoAtivo === "pauta"
+        cadernoAberto === "pauta"
           ? {
               topicos: form.topicos.trim() || null,
               decisoes: form.decisoes.trim() || null,
@@ -152,29 +205,30 @@
           titulo: form.titulo.trim() || null,
           conteudo: form.conteudo.trim(),
           detalhes,
-          prioritario: cadernoAtivo === "lembretes" ? form.prioritario : undefined,
+          prioritario: cadernoAberto === "lembretes" ? form.prioritario : undefined,
         });
         aviso = "Registro atualizado.";
       } else {
         const corpo = {
-          caderno: cadernoAtivo,
+          caderno: cadernoAberto,
           data_referencia: form.data_referencia || null,
           titulo: form.titulo.trim() || null,
           conteudo: form.conteudo.trim(),
           detalhes,
-          prioritario: cadernoAtivo === "lembretes" ? form.prioritario : false,
+          prioritario: cadernoAberto === "lembretes" ? form.prioritario : false,
           state: app.praca || null,
-          gerar_cruzamento: cadernoAtivo === "painel_geral",
+          gerar_cruzamento: cadernoAberto === "painel_geral",
           dias_contexto: Number(diasContexto) || 7,
         };
         const criado = await postar("/diario/entradas", corpo);
         aviso =
-          cadernoAtivo === "painel_geral" && criado.resposta_ia
+          cadernoAberto === "painel_geral" && criado.resposta_ia
             ? "Anotação salva com leitura cruzada."
             : "Registro salvo no Diário.";
       }
-      limparForm(cadernoAtivo);
-      await Promise.all([carregarEntradas(cadernoAtivo), carregarResumo()]);
+      limparForm(cadernoAberto);
+      escrevendo = false;
+      await Promise.all([carregarEntradas(cadernoAberto), carregarResumo()]);
     } catch (falha) {
       erro = falha.message;
     } finally {
@@ -185,7 +239,7 @@
   async function alternarConcluido(item) {
     try {
       await corrigir(`/diario/entradas/${item.id}`, { concluido: !item.concluido });
-      await carregarEntradas(cadernoAtivo);
+      await Promise.all([carregarEntradas(cadernoAberto), carregarResumo()]);
     } catch (falha) {
       erro = falha.message;
     }
@@ -194,8 +248,12 @@
   async function remover(id) {
     try {
       await apagar(`/diario/entradas/${id}`);
-      if (editandoId === id) limparForm(cadernoAtivo);
-      await Promise.all([carregarEntradas(cadernoAtivo), carregarResumo()]);
+      if (editandoId === id) {
+        limparForm(cadernoAberto);
+        escrevendo = false;
+      }
+      aviso = "Registro excluído.";
+      await Promise.all([carregarEntradas(cadernoAberto), carregarResumo()]);
     } catch (falha) {
       erro = falha.message;
     }
@@ -211,323 +269,191 @@
     aviso = "";
     erro = "";
     carregarResumo();
-    carregarEntradas(cadernoAtivo);
+    if (cadernoAberto) carregarEntradas(cadernoAberto);
   });
 </script>
 
 <section class="view diario">
-  <header class="diario-topo">
-    <div>
-      <h2>Diário operacional</h2>
-      <p class="sub">
-        {app.praca ? `Praça ${app.praca}` : "Todas as praças"} · Cadernos livres com leitura cruzada no Painel Geral
-      </p>
-    </div>
-    <button class="botao botao-mini" type="button" onclick={() => { carregarResumo(); carregarEntradas(); }}>
-      Atualizar
-    </button>
-  </header>
-
-  <!-- 4 cards de cadernos temáticos -->
-  <div class="grade-cadernos" role="tablist" aria-label="Cadernos do Diário">
-    {#each CADERNOS as c (c.id)}
-      <button
-        type="button"
-        role="tab"
-        aria-selected={cadernoAtivo === c.id}
-        class="caderno-card"
-        class:ativo={cadernoAtivo === c.id}
-        class:especial={c.especial}
-        onclick={() => trocarCaderno(c.id)}
-      >
-        <span class="caderno-cab">
-          <strong>{c.titulo}</strong>
-          <span class="caderno-qtd">{contagens[c.id] ?? 0}</span>
-        </span>
-        <span class="caderno-sub">{c.subtitulo}</span>
-      </button>
-    {/each}
-  </div>
-
-  {#if erro}<p class="erro">{erro}</p>{/if}
-  {#if aviso}<p class="aviso-ok">{aviso}</p>{/if}
-
-  <!-- Resumo ao vivo de Kanban + Agenda exclusivo do Painel Geral -->
-  {#if cadernoAtivo === "painel_geral" && visao}
-    <section class="bloco-contexto" aria-label="Resumo automático do Kanban e Agenda">
-      <div class="bloco-cab">
-        <h3>Resumo ao vivo (Kanban + Agenda)</h3>
-        <span class="selo-leitura">
-          {ia?.habilitada
-            ? ia.motor === "local"
-              ? `Local · ${ia.modelo || "modelo"}`
-              : "Gemini · internet"
-            : "IA desligada"}
-        </span>
+  {#if cadernoAberto === null}
+    <!-- Tela inicial do Diário: grade de 4 pastas digitais -->
+    <header class="diario-topo">
+      <div>
+        <h2>Diário operacional</h2>
+        <p class="sub">
+          {app.praca ? `Praça ${app.praca}` : "Todas as praças"} · Clique em uma pasta para abrir o caderno
+        </p>
       </div>
-
-      <div class="kpis">
-        <div class="kpi">
-          <span class="kpi-rotulo">Em aberto</span>
-          <strong class="kpi-valor">{visao.abertas}</strong>
-          <span class="kpi-sub">de {visao.total} no total</span>
-        </div>
-        <div class="kpi">
-          <span class="kpi-rotulo">Críticas em aberto</span>
-          <strong class="kpi-valor" class:txt-risco={visao.criticas_abertas > 0}>
-            {visao.criticas_abertas}
-          </strong>
-          <span class="kpi-sub">{visao.prazo_vencido} com prazo vencido</span>
-        </div>
-        <div class="kpi">
-          <span class="kpi-rotulo">Instalações na semana</span>
-          <strong class="kpi-valor">{visao.instalacoes_semana}</strong>
-          <span class="kpi-sub">{visao.sem_data} obra(s) sem data</span>
-        </div>
-        <div class="kpi">
-          <span class="kpi-rotulo">Hoje na agenda</span>
-          <strong class="kpi-valor">{hoje?.instalacoes?.length ?? 0}</strong>
-          <span class="kpi-sub">{hoje?.data ? rotuloDia(hoje.data) : "—"}</span>
-        </div>
-      </div>
-
-      {#if visao.alertas?.length}
-        <ul class="alertas">
-          {#each visao.alertas as alerta (alerta.texto)}
-            <li class="alerta {alerta.nivel}">
-              <i aria-hidden="true"></i>
-              <span>{alerta.texto}</span>
-              <button class="botao botao-discreto botao-mini" type="button" onclick={() => seguirAlerta(alerta)}>
-                {alerta.destino === "agenda" ? "Abrir agenda" : "Ver no quadro"}
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </section>
-  {/if}
-
-  <!-- Formulário do caderno ativo -->
-  <form class="cartao editor" onsubmit={salvar}>
-    <div class="editor-topo">
-      <h3>{editandoId ? `Editando em ${cadernoInfo.titulo}` : cadernoInfo.titulo}</h3>
-      {#if cadernoAtivo === "painel_geral"}
-        <label class="janela-ctx">
-          Cruzar com os últimos
-          <select class="campo campo-mini" bind:value={diasContexto} aria-label="Dias de contexto do Diário">
-            <option value={7}>7 dias</option>
-            <option value={14}>14 dias</option>
-            <option value={30}>30 dias</option>
-          </select>
-        </label>
-      {/if}
-    </div>
-
-    {#if cadernoAtivo === "anotacoes"}
-      <div class="par">
-        <label>
-          Data
-          <input class="campo" type="date" bind:value={form.data_referencia} />
-        </label>
-        <label>
-          Título (opcional)
-          <input class="campo" type="text" maxlength="200" placeholder="Ex.: Visita técnica Recife" bind:value={form.titulo} />
-        </label>
-      </div>
-      <label>
-        Anotação do dia
-        <textarea
-          class="campo area"
-          rows="4"
-          required
-          placeholder="O que aconteceu hoje, decisões tomadas, observações de campo…"
-          bind:value={form.conteudo}
-        ></textarea>
-      </label>
-    {:else if cadernoAtivo === "pauta"}
-      <div class="par">
-        <label>
-          Data da reunião
-          <input class="campo" type="date" bind:value={form.data_referencia} />
-        </label>
-        <label>
-          Assunto / Reunião
-          <input class="campo" type="text" maxlength="200" placeholder="Ex.: Alinhamento semanal de obras" bind:value={form.titulo} />
-        </label>
-      </div>
-      <label>
-        Tópicos
-        <textarea class="campo area" rows="2" placeholder="Pontos a tratar…" bind:value={form.topicos}></textarea>
-      </label>
-      <div class="par">
-        <label>
-          Decisões
-          <textarea class="campo area" rows="2" placeholder="O que ficou definido…" bind:value={form.decisoes}></textarea>
-        </label>
-        <label>
-          Pendências
-          <textarea class="campo area" rows="2" placeholder="Quem faz o quê e até quando…" bind:value={form.pendencias}></textarea>
-        </label>
-      </div>
-      <label>
-        Notas livres (opcional)
-        <textarea class="campo area" rows="2" placeholder="Contexto adicional da reunião…" bind:value={form.conteudo}></textarea>
-      </label>
-    {:else if cadernoAtivo === "lembretes"}
-      <label>
-        Lembrete
-        <input
-          class="campo"
-          type="text"
-          required
-          placeholder="Ex.: Cobrar laudo da obra Antares antes de quinta"
-          bind:value={form.conteudo}
-        />
-      </label>
-      <div class="par-inline">
-        <label class="campo-curto">
-          Data (opcional)
-          <input class="campo" type="date" bind:value={form.data_referencia} />
-        </label>
-        <label class="check">
-          <input type="checkbox" bind:checked={form.prioritario} />
-          Marcar como prioritário
-        </label>
-      </div>
-    {:else}
-      <label>
-        Anotação livre para cruzar com Kanban, Agenda e Diário
-        <textarea
-          class="campo area"
-          rows="3"
-          required
-          placeholder="Ex.: Preciso falar com o Gleidson sobre a obra Marques do Recife na reunião de quinta…"
-          bind:value={form.conteudo}
-        ></textarea>
-      </label>
-    {/if}
-
-    <div class="editor-acoes">
-      {#if editandoId !== null}
-        <button class="botao botao-discreto" type="button" onclick={() => limparForm(cadernoAtivo)}>
-          Cancelar edição
+      <div class="topo-acoes">
+        <span class="selo-local">Dados locais</span>
+        <button class="botao botao-mini" type="button" onclick={carregarResumo}>
+          Atualizar
         </button>
-      {/if}
-      {#if salvando && cadernoAtivo === "painel_geral"}
-        <span class="espera">
-          <span class="anel" aria-hidden="true"></span>
-          Gerando leitura cruzada… {segundos}s
-        </span>
-      {/if}
-      <span class="espaco"></span>
-      <button class="botao botao-primario" type="submit" disabled={salvando}>
-        {#if editandoId !== null}
-          Salvar alteração
-        {:else if cadernoAtivo === "painel_geral"}
-          {ia?.habilitada ? "Salvar e cruzar com a IA" : "Salvar anotação"}
-        {:else}
-          Salvar
-        {/if}
-      </button>
+      </div>
+    </header>
+
+    {#if erro}<p class="erro">{erro}</p>{/if}
+
+    <div class="grade-pastas" aria-label="Cadernos do Diário">
+      {#each CADERNOS as c (c.id)}
+        <PastaCaderno
+          caderno={c}
+          ativo={false}
+          quantidade={contagens[c.id] ?? 0}
+          previa={previas[c.id] ?? null}
+          visao={c.id === "painel_geral" ? visao : null}
+          hoje={c.id === "painel_geral" ? hoje : null}
+          aoSelecionar={(id) => abrirCaderno(id, false)}
+          aoAdicionar={(id) => abrirCaderno(id, true)}
+        />
+      {/each}
     </div>
-  </form>
+  {:else}
+    <!-- Visão dedicada do caderno aberto (estilo bloco de notas / referência) -->
+    <div class="caderno-visao">
+      <header class="caderno-topo">
+        <div class="caderno-titulo-grupo">
+          <h2 class="caderno-titulo">{cadernoInfo.titulo}</h2>
+          <span class="caderno-sub">
+            {app.praca ? `Praça ${app.praca}` : "Todas as praças"} ·
+            {entradas.length === 1 ? "1 entrada" : `${entradas.length} entradas`}
+          </span>
+        </div>
 
-  <!-- Histórico de entradas do caderno ativo -->
-  <section class="historico" aria-label="Entradas de {cadernoInfo.titulo}">
-    {#if !entradas.length}
-      <p class="vazia">Nenhum registro em {cadernoInfo.titulo} ainda.</p>
-    {:else}
-      <ul class="lista-entradas">
-        {#each entradas as item (item.id)}
-          <li class="entrada" class:concluida={item.concluido} class:prioritaria={item.prioritario && !item.concluido}>
-            <div class="entrada-topo">
-              <div class="entrada-meta">
-                {#if item.caderno === "lembretes"}
-                  <input
-                    type="checkbox"
-                    checked={item.concluido}
-                    aria-label="Marcar lembrete como concluído"
-                    onchange={() => alternarConcluido(item)}
-                  />
-                {/if}
-                {#if item.data_referencia}
-                  <span class="tag-data">{rotuloDia(item.data_referencia)}</span>
-                {/if}
-                {#if item.state}
-                  <span class="tag-uf">{item.state}</span>
-                {/if}
-                {#if item.prioritario && item.caderno === "lembretes"}
-                  <span class="tag-prio">Prioritário</span>
-                {/if}
-                {#if item.titulo}
-                  <strong class="entrada-titulo">{item.titulo}</strong>
-                {/if}
-              </div>
-              <div class="entrada-botoes">
-                {#if item.caderno !== "painel_geral"}
-                  <button class="botao botao-discreto botao-mini" type="button" onclick={() => iniciarEdicao(item)}>
-                    Editar
-                  </button>
-                {/if}
-                <button class="botao botao-discreto botao-mini" type="button" onclick={() => remover(item.id)}>
-                  Excluir
-                </button>
-              </div>
+        <div class="caderno-acoes">
+          <button class="btn-voltar" type="button" onclick={voltarParaDiario}>
+            <span aria-hidden="true">←</span> Diário
+          </button>
+          <button
+            class="btn-nova-entrada"
+            type="button"
+            onclick={abrirNovaEntrada}
+            disabled={escrevendo && editandoId === null}
+          >
+            + Nova entrada
+          </button>
+        </div>
+      </header>
+
+      {#if !escrevendo}
+        <div class="barra-busca">
+          <input
+            class="campo-busca"
+            type="search"
+            aria-label="Buscar em {cadernoInfo.titulo}"
+            placeholder="Buscar em {cadernoInfo.titulo}…"
+            bind:value={busca}
+          />
+          {#if busca}
+            <button
+              class="btn-limpar-busca"
+              type="button"
+              aria-label="Limpar busca"
+              onclick={() => (busca = "")}
+            >
+              ×
+            </button>
+          {/if}
+        </div>
+      {/if}
+
+      {#if erro}<p class="erro">{erro}</p>{/if}
+      {#if aviso}<p class="aviso-ok">{aviso}</p>{/if}
+
+      {#if cadernoAberto === "painel_geral" && visao}
+        <section class="bloco-contexto" aria-label="Resumo automático do Kanban e Agenda">
+          <div class="bloco-cab">
+            <h3>Resumo ao vivo (Kanban + Agenda)</h3>
+            <span class="selo-leitura">
+              {ia?.habilitada
+                ? ia.motor === "local"
+                  ? `Local · ${ia.modelo || "modelo"}`
+                  : "Gemini · internet"
+                : "IA desligada"}
+            </span>
+          </div>
+
+          <div class="kpis">
+            <div class="kpi">
+              <span class="kpi-rotulo">Em aberto</span>
+              <strong class="kpi-valor">{visao.abertas}</strong>
+              <span class="kpi-sub">de {visao.total} no total</span>
             </div>
+            <div class="kpi">
+              <span class="kpi-rotulo">Críticas em aberto</span>
+              <strong class="kpi-valor" class:txt-risco={visao.criticas_abertas > 0}>
+                {visao.criticas_abertas}
+              </strong>
+              <span class="kpi-sub">{visao.prazo_vencido} com prazo vencido</span>
+            </div>
+            <div class="kpi">
+              <span class="kpi-rotulo">Instalações na semana</span>
+              <strong class="kpi-valor">{visao.instalacoes_semana}</strong>
+              <span class="kpi-sub">{visao.sem_data} obra(s) sem data</span>
+            </div>
+            <div class="kpi">
+              <span class="kpi-rotulo">Hoje na agenda</span>
+              <strong class="kpi-valor">{hoje?.instalacoes?.length ?? 0}</strong>
+              <span class="kpi-sub">{hoje?.data ? rotuloDia(hoje.data) : "—"}</span>
+            </div>
+          </div>
 
-            {#if item.conteudo}
-              <p class="entrada-texto">{item.conteudo}</p>
-            {/if}
+          {#if visao.alertas?.length}
+            <ul class="alertas">
+              {#each visao.alertas as alerta (alerta.texto)}
+                <li class="alerta {alerta.nivel}">
+                  <i aria-hidden="true"></i>
+                  <span>{alerta.texto}</span>
+                  <button
+                    class="botao botao-discreto botao-mini"
+                    type="button"
+                    onclick={() => seguirAlerta(alerta)}
+                  >
+                    {alerta.destino === "agenda" ? "Abrir agenda" : "Ver no quadro"}
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
+      {/if}
 
-            {#if item.detalhes}
-              <dl class="pauta-blocos">
-                {#if item.detalhes.topicos}
-                  <dt>Tópicos</dt>
-                  <dd>{item.detalhes.topicos}</dd>
-                {/if}
-                {#if item.detalhes.decisoes}
-                  <dt>Decisões</dt>
-                  <dd>{item.detalhes.decisoes}</dd>
-                {/if}
-                {#if item.detalhes.pendencias}
-                  <dt>Pendências</dt>
-                  <dd>{item.detalhes.pendencias}</dd>
-                {/if}
-              </dl>
-            {/if}
-
-            <!-- Leitura automática da IA salva junto da anotação (sempre apenas sugestão) -->
-            {#if item.resposta_ia}
-              <aside class="leitura-ia" aria-label="Leitura automática da IA">
-                <div class="leitura-cab">
-                  <span class="leitura-selo">Leitura automática · sugestão (não altera o quadro)</span>
-                  {#if item.ia_motor}
-                    <span class="leitura-motor">
-                      {item.ia_motor === "local" ? `Local · ${item.ia_modelo || "modelo"}` : "Gemini"}
-                    </span>
-                  {/if}
-                </div>
-                <div class="leitura-corpo">{@html markdownSeguro(item.resposta_ia)}</div>
-              </aside>
-            {:else if item.ia_erro}
-              <p class="leitura-aviso">{item.ia_erro}</p>
-            {/if}
-
-            {#if item.created_at}
-              <span class="entrada-hora">Registrado em {dataLegivel(item.created_at)}</span>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-  </section>
+      {#if escrevendo}
+        <EditorDiario
+          bind:this={editor}
+          cadernoAtivo={cadernoAberto}
+          {cadernoInfo}
+          praca={app.praca}
+          bind:form
+          {editandoId}
+          bind:diasContexto
+          {ia}
+          {salvando}
+          {segundos}
+          aoSalvar={salvar}
+          aoCancelar={cancelarEscrita}
+        />
+      {:else}
+        <ListaEntradasDiario
+          {cadernoInfo}
+          entradas={entradasFiltradas}
+          temBusca={busca.trim().length > 0}
+          aoNovaEntrada={abrirNovaEntrada}
+          aoLimparBusca={() => (busca = "")}
+          aoEditar={iniciarEdicao}
+          aoExcluir={remover}
+          aoAlternarConcluido={alternarConcluido}
+        />
+      {/if}
+    </div>
+  {/if}
 </section>
 
 <style>
   .diario {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 18px;
+    min-width: 0;
   }
 
   .diario-topo {
@@ -535,6 +461,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
+    flex-wrap: wrap;
   }
 
   .diario-topo h2 {
@@ -549,64 +476,218 @@
     color: var(--text-3);
   }
 
-  .grade-cadernos {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
+  .topo-acoes {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
-  @media (max-width: 960px) {
-    .grade-cadernos {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+  .selo-local {
+    font-size: var(--t-xs);
+    font-weight: 600;
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--green) 32%, transparent);
+    border-radius: var(--pill);
+    padding: 3px 10px;
+  }
+
+  /* Grade principal das pastas: 2 colunas em desktop/tablet, 1 em mobile. */
+  .grade-pastas {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  @media (max-width: 680px) {
+    .grade-pastas {
+      grid-template-columns: 1fr;
+      gap: 14px;
     }
   }
 
-  .caderno-card {
+  /* Visão dedicada do caderno aberto */
+  .caderno-visao {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 12px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--raio);
-    background: var(--fundo-cartao);
-    color: var(--text);
-    text-align: left;
-    cursor: pointer;
-    font: inherit;
-    transition: border-color 0.12s ease, background 0.12s ease;
+    gap: 18px;
+    min-width: 0;
+    animation: entrar 0.16s ease-out;
   }
 
-  .caderno-card:hover {
-    background: var(--card-hover);
-    border-color: var(--border-forte);
-  }
-
-  .caderno-card.ativo {
-    border-color: var(--brand-linha);
-    box-shadow: 0 0 0 1px var(--brand-linha);
-  }
-
-  .caderno-cab {
+  .caderno-topo {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    font-size: var(--t-md);
+    gap: 16px;
+    flex-wrap: wrap;
   }
 
-  .caderno-qtd {
-    font-size: var(--t-xs);
-    color: var(--text-2);
-    background: var(--tinta-forte);
-    padding: 1px 7px;
-    border-radius: var(--pill);
-    font-variant-numeric: tabular-nums;
+  .caderno-titulo-grupo {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .caderno-titulo {
+    margin: 0;
+    font-size: clamp(22px, 2.8vw, 30px);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+    color: var(--text);
   }
 
   .caderno-sub {
     font-size: var(--t-xs);
     color: var(--text-3);
-    line-height: 1.4;
+  }
+
+  .caderno-acoes {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .btn-voltar {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--pill);
+    background: transparent;
+    color: var(--text-2);
+    font-family: var(--fonte);
+    font-size: var(--t-sm);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+
+  .btn-voltar:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .btn-voltar:focus-visible {
+    outline: 2px solid var(--foco);
+    outline-offset: 2px;
+  }
+
+  .btn-nova-entrada {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 38px;
+    padding: 0 18px;
+    border-radius: var(--pill);
+    border: 1px solid transparent;
+    background: var(--brand);
+    color: var(--brand-contrast);
+    font-family: var(--fonte);
+    font-size: var(--t-sm);
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: var(--sombra-1);
+    transition: background 0.14s ease, transform 0.14s ease;
+  }
+
+  .btn-nova-entrada:hover:not(:disabled) {
+    background: var(--brand-forte);
+    transform: translateY(-1px);
+  }
+
+  .btn-nova-entrada:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .btn-nova-entrada:focus-visible {
+    outline: 2px solid var(--foco);
+    outline-offset: 2px;
+  }
+
+  .barra-busca {
+    position: relative;
+    width: 100%;
+    max-width: 340px;
+  }
+
+  .campo-busca {
+    width: 100%;
+    height: 38px;
+    padding: 0 34px 0 16px;
+    border-radius: var(--pill);
+    border: 1px solid var(--border-forte);
+    background: var(--surface-2);
+    color: var(--text);
+    font-family: var(--fonte);
+    font-size: var(--t-sm);
+    outline: none;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .campo-busca::placeholder {
+    color: var(--text-3);
+  }
+
+  .campo-busca:focus {
+    border-color: var(--brand);
+    box-shadow: 0 0 0 3px var(--brand-soft);
+  }
+
+  .btn-limpar-busca {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .btn-limpar-busca:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  @keyframes entrar {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .caderno-visao,
+    .btn-voltar,
+    .btn-nova-entrada,
+    .campo-busca {
+      animation: none;
+      transition: none;
+    }
+
+    .btn-nova-entrada:hover:not(:disabled) {
+      transform: none;
+    }
   }
 
   .bloco-contexto {
@@ -615,7 +696,7 @@
     gap: 12px;
     padding: 14px 16px;
     border: 1px solid var(--border);
-    border-radius: var(--raio);
+    border-radius: 12px;
     background: var(--fundo-cartao);
   }
 
@@ -624,6 +705,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
+    flex-wrap: wrap;
   }
 
   .bloco-cab h3 {
@@ -700,6 +782,7 @@
     border: 1px solid var(--border);
     background: var(--surface-2);
     font-size: var(--t-sm);
+    flex-wrap: wrap;
   }
 
   .alerta i {
@@ -716,287 +799,12 @@
 
   .alerta span {
     flex: 1;
-  }
-
-  .editor {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 16px;
-    max-width: none;
-  }
-
-  .editor-topo {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-
-  .editor-topo h3 {
-    margin: 0;
-    font-size: var(--t-md);
-    font-weight: 600;
-  }
-
-  .janela-ctx {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: var(--t-sm);
-    color: var(--text-2);
-  }
-
-  .campo-mini {
-    height: 26px;
-    padding: 0 8px;
-    font-size: var(--t-xs);
-  }
-
-  .editor label:not(.janela-ctx):not(.check) {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: var(--t-sm);
-    color: var(--text-2);
-  }
-
-  .par {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-
-  .par-inline {
-    display: flex;
-    align-items: flex-end;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
-
-  .campo-curto {
-    width: 190px;
-  }
-
-  .check {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    height: var(--altura-controle);
-    font-size: var(--t-sm);
-    color: var(--text-2);
-    cursor: pointer;
-  }
-
-  .area {
-    height: auto;
-    min-height: 64px;
-    padding: 8px 10px;
-    resize: vertical;
-    line-height: 1.5;
-  }
-
-  .editor-acoes {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .espaco {
-    flex: 1;
-  }
-
-  .espera {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: var(--t-sm);
-    color: var(--text-2);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .anel {
-    width: 13px;
-    height: 13px;
-    border-radius: 50%;
-    border: 2px solid var(--border-forte);
-    border-top-color: var(--brand);
-    animation: girar 0.8s linear infinite;
-  }
-
-  @keyframes girar {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .anel {
-      animation: none;
-    }
+    min-width: 0;
   }
 
   .aviso-ok {
     margin: 0;
     font-size: var(--t-sm);
     color: var(--green);
-  }
-
-  .vazia {
-    margin: 6px 0;
-    font-size: var(--t-sm);
-    color: var(--text-3);
-  }
-
-  .lista-entradas {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .entrada {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 14px 16px;
-    border: 1px solid var(--border);
-    border-radius: var(--raio);
-    background: var(--fundo-cartao);
-  }
-
-  .entrada.prioritaria {
-    border-left: 3px solid var(--brand);
-  }
-
-  .entrada.concluida {
-    opacity: 0.65;
-  }
-
-  .entrada.concluida .entrada-texto {
-    text-decoration: line-through;
-  }
-
-  .entrada-topo {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .entrada-meta {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .tag-data,
-  .tag-uf,
-  .tag-prio {
-    font-size: var(--t-xs);
-    padding: 1px 7px;
-    border-radius: var(--pill);
-    border: 1px solid var(--border-forte);
-    color: var(--text-2);
-  }
-
-  .tag-prio {
-    border-color: var(--brand-linha);
-    color: var(--brand-ink);
-  }
-
-  .entrada-titulo {
-    font-size: var(--t-md);
-    font-weight: 600;
-  }
-
-  .entrada-botoes {
-    display: flex;
-    gap: 6px;
-  }
-
-  .entrada-texto {
-    margin: 0;
-    font-size: var(--t-md);
-    line-height: 1.55;
-    white-space: pre-wrap;
-  }
-
-  .pauta-blocos {
-    display: grid;
-    grid-template-columns: 96px 1fr;
-    gap: 6px 12px;
-    margin: 2px 0 0;
-    font-size: var(--t-sm);
-  }
-
-  .pauta-blocos dt {
-    color: var(--text-3);
-    font-weight: 500;
-  }
-
-  .pauta-blocos dd {
-    margin: 0;
-    white-space: pre-wrap;
-    color: var(--text);
-  }
-
-  .leitura-ia {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 10px 12px;
-    border-radius: var(--raio-pequeno);
-    border: 1px dashed var(--brand-linha);
-    background: var(--brand-soft);
-  }
-
-  .leitura-cab {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .leitura-selo {
-    font-size: var(--t-xs);
-    font-weight: 600;
-    color: var(--brand-ink);
-  }
-
-  .leitura-motor {
-    font-size: var(--t-xs);
-    color: var(--text-3);
-  }
-
-  .leitura-corpo {
-    font-size: var(--t-sm);
-    line-height: 1.55;
-    color: var(--text);
-  }
-
-  .leitura-corpo :global(p) {
-    margin: 0 0 6px;
-  }
-
-  .leitura-corpo :global(p:last-child) {
-    margin-bottom: 0;
-  }
-
-  .leitura-aviso {
-    margin: 0;
-    font-size: var(--t-xs);
-    color: var(--amber);
-  }
-
-  .entrada-hora {
-    font-size: var(--t-xs);
-    color: var(--text-3);
   }
 </style>

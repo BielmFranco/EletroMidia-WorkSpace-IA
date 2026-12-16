@@ -116,6 +116,49 @@ def contar_por_caderno(
     return contagem
 
 
+def previas_por_caderno(
+    sessao: Session, *, estado: str | None = None
+) -> dict[str, dict | None]:
+    """Último registro relevante de cada caderno para a prévia documental da pasta."""
+    saida: dict[str, dict | None] = {}
+    for caderno in CadernoDiario:
+        conds = [EntradaDiario.caderno == caderno, *_condicoes_estado(estado)]
+        if caderno is CadernoDiario.LEMBRETES:
+            # Em lembretes, prioriza ativos e marcados como prioritários.
+            ordem = (
+                EntradaDiario.concluido.asc(),
+                EntradaDiario.prioritario.desc(),
+                EntradaDiario.created_at.desc(),
+                EntradaDiario.id.desc(),
+            )
+        else:
+            ordem = (
+                EntradaDiario.data_referencia.desc(),
+                EntradaDiario.created_at.desc(),
+                EntradaDiario.id.desc(),
+            )
+        item = sessao.scalars(
+            select(EntradaDiario).where(*conds).order_by(*ordem).limit(1)
+        ).first()
+        if item is None:
+            saida[caderno.value] = None
+            continue
+        det = _ler_detalhes(item.detalhes_json) or {}
+        resumo = item.conteudo or det.get("topicos") or det.get("pendencias") or det.get("decisoes") or ""
+        saida[caderno.value] = {
+            "id": item.id,
+            "titulo": item.titulo,
+            "resumo": resumo[:140] + ("…" if len(resumo) > 140 else ""),
+            "data_referencia": (
+                item.data_referencia.isoformat() if item.data_referencia else None
+            ),
+            "prioritario": item.prioritario,
+            "concluido": item.concluido,
+            "tem_ia": bool(item.resposta_ia),
+        }
+    return saida
+
+
 def listar_entradas(
     sessao: Session,
     *,

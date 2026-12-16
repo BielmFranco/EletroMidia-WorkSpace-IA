@@ -87,11 +87,18 @@ def test_crud_dos_tres_cadernos_de_texto_e_isolamento_por_praca(cliente, token) 
     assert upd.status_code == 200
     assert upd.json()["concluido"] is True
 
-    # Isolamento por praça na listagem e no resumo
+    # Isolamento por praça na listagem e no resumo (com prévias reais)
     pe_itens = cliente.get("/api/diario/entradas?estado=PE", headers=_auth(token)).json()["itens"]
     rs_itens = cliente.get("/api/diario/entradas?estado=RS", headers=_auth(token)).json()["itens"]
     assert len(pe_itens) == 2
     assert len(rs_itens) == 1
+
+    resumo_pe = cliente.get("/api/diario/resumo?estado=PE", headers=_auth(token)).json()
+    assert resumo_pe["contagens"]["anotacoes"] == 1
+    assert resumo_pe["contagens"]["pauta"] == 1
+    assert resumo_pe["previas"]["anotacoes"]["titulo"] == "Campo Recife"
+    assert resumo_pe["previas"]["pauta"]["titulo"] == "Alinhamento quinta"
+    assert resumo_pe["previas"]["lembretes"] is None
 
     # Excluir entrada
     apagado = cliente.delete(f"/api/diario/entradas/{e1['id']}", headers=_auth(token))
