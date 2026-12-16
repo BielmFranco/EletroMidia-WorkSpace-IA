@@ -177,8 +177,9 @@ def test_agenda_e_datas_no_titulo_isolam_por_praca(cliente, token, sessao) -> No
     assert semana_rs["resumo"]["sem_data"] == 1
 
     texto_rs = cliente.get("/api/agenda/texto?estado=RS", headers=_auth(token)).json()["texto"]
-    assert "AGENDA RS" in texto_rs
+    assert "Segue agenda:" in texto_rs
     assert "Obra Gramado" in texto_rs
+    assert "Empresa de Elevador: KONE" in texto_rs
     assert "Obra Recife" not in texto_rs
 
     emp_rs = cliente.get("/api/agenda/empresas?estado=RS", headers=_auth(token)).json()["itens"]
