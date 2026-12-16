@@ -12,20 +12,29 @@
 ;
 ; Compilar: python build_installer.py  (precisa do Inno Setup / ISCC.exe)
 
+; MyAppName é o nome técnico: pasta do programa e executável gerados pelo
+; build.py. Trocá-lo mudaria a pasta de instalação e criaria uma segunda
+; cópia em vez de atualizar a existente. O que a pessoa vê (atalhos, Menu
+; Iniciar, desinstalação, assistente) usa MyAppDisplayName.
 #define MyAppName "AI Demand Manager"
+#define MyAppDisplayName "Eletromidia Workspace"
 #define MyAppVersion "0.1.0-dev0"
 #define MyAppPublisher "Eletromidia"
 #define MyAppExeName "AI Demand Manager.exe"
 
 [Setup]
+; AppId fixo: é ele, e não o nome, que faz a nova versão atualizar a antiga.
 AppId={{B9E9F4C2-5B1A-4E8D-9C3F-AID0M0MANAGER01}
-AppName={#MyAppName}
+AppName={#MyAppDisplayName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 ; Sem admin: instala no perfil do usuário (%LOCALAPPDATA%\Programs\...).
 PrivilegesRequired=lowest
 DefaultDirName={autopf}\{#MyAppName}
-DefaultGroupName={#MyAppName}
+DefaultGroupName={#MyAppDisplayName}
+; Sem isto, a atualização reaproveitaria o grupo antigo do Menu Iniciar
+; ("AI Demand Manager") em vez de usar o nome novo.
+UsePreviousGroup=no
 DisableProgramGroupPage=yes
 ; App 64-bit (PyInstaller x64). "x64compatible" cobre x64 nativo e ARM64 com
 ; emulação x64; é o identificador preferido no Inno 6.7+.
@@ -36,7 +45,7 @@ SolidCompression=yes
 WizardStyle=modern
 OutputDir=dist
 OutputBaseFilename=AIDemandManager-Setup-{#MyAppVersion}
-UninstallDisplayName={#MyAppName}
+UninstallDisplayName={#MyAppDisplayName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]
@@ -51,13 +60,22 @@ Source: "dist\{#MyAppName}\*"; DestDir: "{app}"; Flags: ignoreversion recursesub
 ; NUNCA incluir aqui a pasta de dados (%LOCALAPPDATA%\AI-Demand-Manager):
 ; os dados do usuário não pertencem à instalação.
 
+[InstallDelete]
+; Atalhos da versão que se chamava "AI Demand Manager". Sem isto, quem
+; atualiza fica com dois atalhos no Menu Iniciar e na área de trabalho. Só
+; apaga atalhos (.lnk); programa e dados não são tocados.
+Type: files; Name: "{autoprograms}\{#MyAppName}\{#MyAppName}.lnk"
+Type: files; Name: "{autoprograms}\{#MyAppName}\Desinstalar {#MyAppName}.lnk"
+Type: dirifempty; Name: "{autoprograms}\{#MyAppName}"
+Type: files; Name: "{autodesktop}\{#MyAppName}.lnk"
+
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{group}\{#MyAppDisplayName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\Desinstalar {#MyAppDisplayName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppDisplayName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Abrir o {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Abrir o {#MyAppDisplayName}"; Flags: nowait postinstall skipifsilent
 
 ; Sem seção [UninstallDelete]: desinstalar remove só {app}. A pasta de dados do
 ; usuário em %LOCALAPPDATA%\AI-Demand-Manager permanece — de propósito.
