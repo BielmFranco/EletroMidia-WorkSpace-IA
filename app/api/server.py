@@ -1233,6 +1233,7 @@ def criar_app(
         with fabrica_sessao() as sessao:
             contexto = ia_ferramentas.contexto_operacional(sessao, estado=uf)
             contagens = diario_service.contar_por_caderno(sessao, estado=uf)
+            previas = diario_service.previas_por_caderno(sessao, estado=uf)
         return {
             "estado": uf,
             "panorama": contexto["panorama"],
@@ -1240,6 +1241,7 @@ def criar_app(
             "agenda_semana": contexto["agenda_semana"],
             "criticas_abertas": contexto["criticas_abertas"],
             "contagens": contagens,
+            "previas": previas,
             "ia": {
                 "habilitada": config.ia_habilitada,
                 "motor": config.ia_motor,

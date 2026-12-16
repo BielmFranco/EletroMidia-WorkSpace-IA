@@ -17,7 +17,13 @@ const RESUMO = {
     ],
   },
   hoje: { data: "2026-12-15", instalacoes: [{ id: 1, title: "Shopping X", installer: null }] },
-  contagens: { painel_geral: 1, anotacoes: 2, pauta: 1, lembretes: 3 },
+  contagens: { painel_geral: 1, anotacoes: 0, pauta: 1, lembretes: 0 },
+  previas: {
+    painel_geral: { id: 10, titulo: null, resumo: "Falar com o João sobre Shopping X na quinta.", data_referencia: "2026-12-15", prioritario: false, concluido: false, tem_ia: true },
+    anotacoes: null,
+    pauta: { id: 3, titulo: "Alinhamento quinta", resumo: "Definir instalador do Shopping X", data_referencia: "2026-12-17", prioritario: false, concluido: false, tem_ia: false },
+    lembretes: null,
+  },
   ia: { habilitada: true, motor: "local", modelo: "Qwen3.5-2B", pronto: true },
 };
 
@@ -38,6 +44,30 @@ const ENTRADA_PAINEL = {
   created_at: "2026-12-15T14:00:00Z",
 };
 
+const ENTRADA_ANOTACAO = {
+  id: 22,
+  caderno: "anotacoes",
+  data_referencia: "2026-12-16",
+  titulo: "Visita Shopping Recife",
+  conteudo: "Elevador social liberado pela manhã para equipe.",
+  detalhes: null,
+  prioritario: false,
+  concluido: false,
+  state: "PE",
+  resposta_ia: null,
+  ia_motor: null,
+  ia_modelo: null,
+  ia_erro: null,
+  created_at: "2026-12-16T10:00:00Z",
+};
+
+let entradasPorCaderno = {
+  painel_geral: [ENTRADA_PAINEL],
+  anotacoes: [],
+  pauta: [],
+  lembretes: [],
+};
+
 const postar = vi.fn();
 const corrigir = vi.fn();
 const apagar = vi.fn();
@@ -45,7 +75,11 @@ const apagar = vi.fn();
 vi.mock("../lib/api.js", () => ({
   api: vi.fn(async (caminho) => {
     if (caminho.startsWith("/diario/resumo")) return RESUMO;
-    if (caminho.startsWith("/diario/entradas")) return { itens: [ENTRADA_PAINEL] };
+    if (caminho.startsWith("/diario/entradas")) {
+      const url = new URL(`http://local${caminho}`);
+      const caderno = url.searchParams.get("caderno") || "painel_geral";
+      return { itens: entradasPorCaderno[caderno] ?? [] };
+    }
     throw new Error(`rota inesperada: ${caminho}`);
   }),
   postar: (...args) => postar(...args),
@@ -70,28 +104,106 @@ describe("aba Diário", () => {
     postar.mockReset();
     corrigir.mockReset();
     apagar.mockReset();
+    entradasPorCaderno = {
+      painel_geral: [ENTRADA_PAINEL],
+      anotacoes: [],
+      pauta: [],
+      lembretes: [],
+    };
     definirPraca("PE");
   });
 
-  it("mostra os 4 cadernos, o resumo de Kanban/Agenda e leitura cruzada apenas como sugestão", async () => {
+  it("abre na grade de 4 pastas com prévias reais e sem formulário fixo no rodapé", async () => {
     render(Diario);
     await esperar();
 
-    expect(screen.getByRole("tab", { name: /Painel Geral/ })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Anotações do dia/ })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Pauta de reunião/ })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Importante \/ Lembretes/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Abrir Painel Geral/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Abrir Anotações do dia/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Abrir Pauta de reunião/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Abrir Importante \/ Lembretes/ })).toBeInTheDocument();
+
+    expect(screen.getByText("Alinhamento quinta")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Anotação do dia")).toBeNull();
+  });
+
+  it("clicar em Anotações do dia abre visão dedicada estilo bloco de notas com busca, estado vazio e retorno", async () => {
+    postar.mockResolvedValue(ENTRADA_ANOTACAO);
+    render(Diario);
+    await esperar();
+
+    await fireEvent.click(screen.getByRole("button", { name: /Abrir Anotações do dia/ }));
+    await esperar();
+
+    // Grade de pastas recolhida; cabeçalho dedicado visível
+    expect(screen.queryByRole("button", { name: /Abrir Pauta de reunião/ })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Anotações do dia" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Diário/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /\+ Nova entrada/ })).toBeInTheDocument();
+    expect(screen.getByText("Nenhuma entrada ainda")).toBeInTheDocument();
+
+    // Clicar em "+ Escrever a primeira" abre o bloco de notas
+    await fireEvent.click(screen.getByRole("button", { name: /\+ Escrever a primeira/ }));
+    await esperar();
+
+    const titulo = screen.getByLabelText("Título (opcional)");
+    const area = screen.getByLabelText("Anotação do dia");
+    await fireEvent.input(titulo, { target: { value: "Visita Shopping Recife" } });
+    await fireEvent.input(area, { target: { value: "Elevador social liberado pela manhã para equipe." } });
+
+    entradasPorCaderno.anotacoes = [ENTRADA_ANOTACAO];
+    await fireEvent.click(screen.getByRole("button", { name: "Salvar anotação" }));
+    await esperar();
+
+    expect(postar).toHaveBeenCalledWith(
+      "/diario/entradas",
+      expect.objectContaining({
+        caderno: "anotacoes",
+        titulo: "Visita Shopping Recife",
+        conteudo: "Elevador social liberado pela manhã para equipe.",
+        state: "PE",
+      }),
+    );
+
+    // Após salvar, volta para a lista do caderno e permite filtrar pela busca
+    expect(screen.getByText("Visita Shopping Recife")).toBeInTheDocument();
+    const busca = screen.getByLabelText("Buscar em Anotações do dia");
+    await fireEvent.input(busca, { target: { value: "termo-inexistente" } });
+    await esperar();
+    expect(screen.getByText("Nada com essa busca")).toBeInTheDocument();
+
+    // Voltar para a grade de pastas
+    await fireEvent.click(screen.getByRole("button", { name: /Diário/ }));
+    await esperar();
+    expect(screen.getByRole("button", { name: /Abrir Painel Geral/ })).toBeInTheDocument();
+  });
+
+  it("botão circular + da pasta abre o caderno já no modo de escrita", async () => {
+    render(Diario);
+    await esperar();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Novo registro em Pauta de reunião" }));
+    await esperar();
+
+    expect(screen.getByRole("heading", { name: "Pauta de reunião" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Tópicos")).toBeInTheDocument();
+    expect(screen.getByLabelText("Decisões")).toBeInTheDocument();
+    expect(screen.getByLabelText("Pendências")).toBeInTheDocument();
+  });
+
+  it("abrir Painel Geral mantém resumo ao vivo de Kanban/Agenda, leitura cruzada e zero botão Aprovar", async () => {
+    postar.mockResolvedValue(ENTRADA_PAINEL);
+    render(Diario);
+    await esperar();
+
+    await fireEvent.click(screen.getByRole("button", { name: /Abrir Painel Geral/ }));
+    await esperar();
 
     expect(screen.getByText("Resumo ao vivo (Kanban + Agenda)")).toBeInTheDocument();
     expect(screen.getByText(/Leitura automática · sugestão \(não altera o quadro\)/)).toBeInTheDocument();
     expect(screen.getByText(/está crítica e sem instalador/)).toBeInTheDocument();
-    // Sem botão de aprovar mudança (Diário é somente leitura cruzada).
     expect(screen.queryByRole("button", { name: /Aprovar/i })).toBeNull();
-  });
 
-  it("salva anotação no Painel Geral enviando praça e dias de contexto", async () => {
-    postar.mockResolvedValue(ENTRADA_PAINEL);
-    render(Diario);
+    await fireEvent.click(screen.getByRole("button", { name: /\+ Nova entrada/ }));
     await esperar();
 
     const campo = screen.getByLabelText(/Anotação livre para cruzar/);
@@ -109,20 +221,5 @@ describe("aba Diário", () => {
         dias_contexto: 7,
       }),
     );
-  });
-
-  it("trocar para Pauta de reunião e Lembretes exibe os campos de cada caderno", async () => {
-    render(Diario);
-    await esperar();
-
-    await fireEvent.click(screen.getByRole("tab", { name: /Pauta de reunião/ }));
-    await esperar();
-    expect(screen.getByLabelText("Tópicos")).toBeInTheDocument();
-    expect(screen.getByLabelText("Decisões")).toBeInTheDocument();
-    expect(screen.getByLabelText("Pendências")).toBeInTheDocument();
-
-    await fireEvent.click(screen.getByRole("tab", { name: /Importante \/ Lembretes/ }));
-    await esperar();
-    expect(screen.getByLabelText("Marcar como prioritário")).toBeInTheDocument();
   });
 });
