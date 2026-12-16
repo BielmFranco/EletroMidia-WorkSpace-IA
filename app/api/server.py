@@ -320,6 +320,7 @@ def criar_app(
             "category": ticket.category,
             "installer": ticket.installer,
             "tower": ticket.tower,
+            "address": ticket.address,
             "state": ticket.state,
             "start_date": (
                 ticket.start_date.isoformat() if ticket.start_date else None
@@ -392,6 +393,7 @@ def criar_app(
                     sem_acento(Ticket.category).like(termo),
                     sem_acento(Ticket.installer).like(termo),
                     sem_acento(Ticket.tower).like(termo),
+                    sem_acento(Ticket.address).like(termo),
                     sem_acento(Ticket.external_id).like(termo),
                 )
             )

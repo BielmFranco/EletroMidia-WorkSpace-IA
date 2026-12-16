@@ -49,6 +49,7 @@
     start_date: "",
     end_date: "",
     category: "",
+    address: "",
     state: "",
   });
 
@@ -107,6 +108,7 @@
       start_date: "",
       end_date: "",
       category: "",
+      address: "",
       state: pracaAtiva || "",
     };
     dialogo.showModal();
@@ -130,6 +132,7 @@
       // nem quebra o período sem o usuário pedir.
       end_date: fim && fim !== inicio ? fim : "",
       category: ticket.category ?? "",
+      address: ticket.address ?? "",
       state: ticket.state ?? "",
     };
     dialogo.showModal();
@@ -172,6 +175,7 @@
         if (instalador) corpo.installer = instalador;
         if (intervalo.start_date) Object.assign(corpo, intervalo);
         if (form.category.trim()) corpo.category = form.category.trim();
+        if (form.address.trim()) corpo.address = form.address.trim();
         if (uf) corpo.state = uf;
         await postar("/tickets", corpo);
         dialogo.close();
@@ -187,6 +191,7 @@
           installer: instalador,
           ...intervalo,
           category: form.category.trim() || null,
+          address: form.address.trim() || null,
           state: uf,
         });
       }
@@ -313,6 +318,17 @@
         />
       </label>
     </div>
+
+    <label>
+      Endereço
+      <input
+        class="campo"
+        type="text"
+        maxlength="300"
+        placeholder="Rua, número, bairro…"
+        bind:value={form.address}
+      />
+    </label>
 
     <div class="par">
       <label>

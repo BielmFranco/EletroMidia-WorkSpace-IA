@@ -35,8 +35,8 @@ class Preset:
     """Uma regra de importação: como reconhecer a planilha e como mapeá-la."""
 
     nome: str
-    # Campo do ticket -> chave normalizada da coluna de origem.
-    campos: dict[str, str]
+    # Campo do ticket -> chave normalizada (ou tupla de sinônimos) da coluna.
+    campos: dict[str, str | tuple[str, ...]]
     # Chaves normalizadas que precisam existir para reconhecer o formato.
     detectar: tuple[str, ...]
     # Deriva a prioridade do texto da coluna de prioridade (valor normalizado
@@ -57,6 +57,7 @@ STATUS_OBRAS = Preset(
         # diferentes disputando a categoria do card.
         "category": "ambiente",
         "state": "estado",
+        "address": ("endereco", "enderecocompleto", "logradouro"),
         "assignee": "manutencaodoselevadores",
         "priority": "prazoemdias",
         # Quem executa e quando. O relatório traz as datas com hora
@@ -94,11 +95,13 @@ def detectar(cabecalhos: list[str]) -> tuple[str, MapeamentoColunas] | None:
 
     for preset in PRESETS:
         if all(chave in chave_para_real for chave in preset.detectar):
-            argumentos = {
-                campo: chave_para_real[chave]
-                for campo, chave in preset.campos.items()
-                if chave in chave_para_real
-            }
+            argumentos: dict[str, object] = {}
+            for campo, alvo in preset.campos.items():
+                chaves = (alvo,) if isinstance(alvo, str) else alvo
+                for chave in chaves:
+                    if chave in chave_para_real:
+                        argumentos[campo] = chave_para_real[chave]
+                        break
             # Só deriva a prioridade se a coluna de origem dela existir.
             if preset.priority_map and "priority" in argumentos:
                 argumentos["priority_map"] = dict(preset.priority_map)

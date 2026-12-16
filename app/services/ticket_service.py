@@ -121,6 +121,7 @@ def criar_ticket(
         category=dados.category,
         installer=instalador_service.padronizar(sessao, dados.installer),
         tower=dados.tower,
+        address=dados.address,
         state=dados.state,
         start_date=dados.start_date,
         end_date=dados.end_date,

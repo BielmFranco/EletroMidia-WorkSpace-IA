@@ -192,6 +192,7 @@ def test_texto_segue_modelo_padrao_de_envio(sessao) -> None:
         "Residencial Pontes",
         installer="Alan",
         assignee="Acta Elevadores",
+        address="Av. Boa Viagem, 1200 - Recife",
         dia=QUINTA,
         fim=SEXTA,
         category="Modernização",
@@ -202,12 +203,27 @@ def test_texto_segue_modelo_padrao_de_envio(sessao) -> None:
     texto = agenda_service.texto_da_semana(agenda_service.semana(sessao, de=SEGUNDA))
 
     assert texto.startswith("Segue agenda:\n\n")
-    assert "Residencial Pontes - Torre 2\n" in texto
-    assert "Data de Início: 26/11/2026\n" in texto
-    assert "Previsão de Término: 27/11/2026\n" in texto
-    assert "Empresa de Elevador: Acta Elevadores" in texto
+    assert (
+        "Residencial Pontes - Torre 2\n"
+        "Endereço: Av. Boa Viagem, 1200 - Recife\n"
+        "Data de Início: 26/11/2026\n"
+        "Previsão de Término: 27/11/2026\n"
+        "Empresa de Elevador: Acta Elevadores"
+    ) in texto
     # Obra de 2 dias aparece uma única vez no texto, com início e previsão de término.
     assert texto.count("Residencial Pontes") == 1
+
+
+def test_texto_mostra_linha_endereco_vazia_quando_ausente(sessao) -> None:
+    _obra(sessao, "Obra Sem Endereço", installer="Alan", assignee="OTIS", dia=SEGUNDA)
+
+    texto = agenda_service.texto_da_semana(agenda_service.semana(sessao, de=SEGUNDA))
+
+    assert (
+        "Obra Sem Endereço\n"
+        "Endereço:\n"
+        "Data de Início: 23/11/2026\n"
+    ) in texto
 
 
 def test_texto_diz_quando_ha_obra_sem_data(sessao) -> None:
@@ -268,6 +284,68 @@ def test_rota_lista_empresas_do_banco(cliente, token, sessao) -> None:
     itens = cliente.get("/api/agenda/empresas", headers=_auth(token)).json()["itens"]
 
     assert itens == [{"nome": "ELEVADORES ACTA LTDA.", "obras": 1}]
+
+
+def test_importacao_preset_puxa_e_atualiza_endereco_sem_duplicar(sessao) -> None:
+    from app.importacao import presets
+    from app.importacao.leitor import TabelaPlanilha
+    from app.services import importacao_service
+
+    cabecalhos = [
+        "Nº Obra",
+        "Ponto",
+        "Estado",
+        "Manutenção dos Elevadores",
+        "Endereço",
+        "Início Instalação",
+        "Fim Instalação",
+    ]
+    detectado = presets.detectar(cabecalhos)
+    assert detectado is not None
+    _, mapa = detectado
+    assert mapa.address == "Endereço"
+
+    # Cria o card inicialmente sem endereço (como cards antigos do banco).
+    existente = ticket_service.criar_ticket(
+        sessao,
+        TicketCriar(
+            title="Parador de Barcelona",
+            external_id="21999",
+            state="PE",
+            assignee="Acta Elevadores",
+            start_date=SEGUNDA,
+            end_date=SEGUNDA,
+        ),
+    )
+    assert existente.address is None
+
+    tabela = TabelaPlanilha(
+        cabecalhos=cabecalhos,
+        linhas=[
+            [
+                "21999",
+                "Parador de Barcelona",
+                "PE",
+                "Acta Elevadores",
+                "Rua das Flores, 450 - Recife",
+                "23/11/2026",
+                "23/11/2026",
+            ]
+        ],
+    )
+    previa = importacao_service.preparar(sessao, tabela, mapa)
+    assert len(previa.validos) == 0
+    assert len(previa.atualizados) == 1
+    assert "address" in previa.atualizados[0].campos
+
+    imp = importacao_service.executar(
+        sessao, nome_arquivo="status_obras.xlsx", tabela=tabela, mapa=mapa
+    )
+    assert imp.records_count == 0
+    assert imp.updated_count == 1
+
+    texto = agenda_service.texto_da_semana(agenda_service.semana(sessao, de=SEGUNDA))
+    assert "Endereço: Rua das Flores, 450 - Recife" in texto
 
 
 def test_rota_recusa_agrupamento_invalido(cliente, token) -> None:
