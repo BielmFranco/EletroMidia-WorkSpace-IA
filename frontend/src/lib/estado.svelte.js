@@ -61,6 +61,7 @@ export const TITULOS = {
   kanban: "Kanban",
   importacoes: "Importações",
   consultor: "Consultor",
+  diario: "Diário",
   agenda: "Agenda",
   lixeira: "Lixeira",
   configuracoes: "Configurações",

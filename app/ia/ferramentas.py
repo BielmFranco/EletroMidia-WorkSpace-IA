@@ -110,6 +110,72 @@ def panorama_operacao(sessao: Session, *, estado: str | None = None) -> dict:
     return {"frases": frases, "numeros": numeros}
 
 
+def contexto_operacional(
+    sessao: Session,
+    *,
+    estado: str | None = None,
+    hoje: date | None = None,
+    max_obras: int = 8,
+    max_chars: int = 2200,
+) -> dict:
+    """Resumo compartilhado de Kanban + Agenda para Consultor e Diário.
+
+    Reusa `painel_service.visao`, `painel_service.dia`, `panorama_operacao`,
+    `agenda_da_semana` e `buscar_demandas` — nenhuma regra de negócio é
+    duplicada. Devolve dados estruturados (para o card Painel Geral) e um
+    bloco compacto em texto (truncado em `max_chars`) para o prompt da IA.
+    """
+    visao = painel_service.visao(sessao, hoje=hoje, estado=estado)
+    dia = painel_service.dia(sessao, hoje, estado=estado)
+    pan = panorama_operacao(sessao, estado=estado)
+    semana = agenda_da_semana(sessao, estado=estado)
+    criticas = buscar_demandas(
+        sessao, prioridade="critica", limite=max_obras, estado=estado
+    )
+    abertas_criticas = [
+        d for d in criticas.get("demandas", []) if d.get("coluna") != "Concluído"
+    ][:max_obras]
+
+    linhas = [
+        f"CONTEXTO ATUAL DO QUADRO E AGENDA ({f'Praça {estado}' if estado else 'Todas as praças'}):",
+        *pan["frases"],
+    ]
+    if dia["instalacoes"]:
+        lista_hoje = "; ".join(
+            f"{i['title']} ({i['installer'] or 'sem instalador'})"
+            for i in dia["instalacoes"][:max_obras]
+        )
+        linhas.append(f"Instalações de hoje ({dia['data']}): {lista_hoje}.")
+    if semana.get("linhas"):
+        resumo_inst = "; ".join(
+            f"{l['nome']}: {l['obras_na_semana']} obra(s)"
+            + (f" ({l['dias_disponiveis']} dia(s) livre(s))" if l.get("dias_disponiveis") is not None else "")
+            for l in semana["linhas"][:max_obras]
+        )
+        linhas.append(f"Agenda da semana ({semana['de']} a {semana['ate']}): {resumo_inst}.")
+    if abertas_criticas:
+        lista_crit = "; ".join(
+            f"{d['titulo']} [{d['coluna'] or '?'}, inst: {d['instalador'] or 'sem instalador'}"
+            + (f", prazo {d['prazo']}" if d.get("prazo") else "")
+            + "]"
+            for d in abertas_criticas
+        )
+        linhas.append(f"Obras críticas em aberto: {lista_crit}.")
+
+    texto = "\n".join(linhas)
+    if len(texto) > max_chars:
+        texto = texto[: max_chars - 1].rstrip() + "…"
+
+    return {
+        "estado": visao.get("estado"),
+        "panorama": visao,
+        "hoje": dia,
+        "agenda_semana": semana,
+        "criticas_abertas": abertas_criticas,
+        "texto_prompt": texto,
+    }
+
+
 _DATA_ISO = re.compile(r"^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$")
 _DATA_BR = re.compile(r"^\s*(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?\s*$")
 

@@ -177,3 +177,45 @@ class GeminiModelo:
                     textos.append(parte.text)
 
         return RespostaModelo(texto="".join(textos) or None, chamadas=chamadas)
+
+    def responder_texto(
+        self, sistema: str, usuario: str, *, max_tokens: int = 350
+    ) -> str:
+        """Chamada direta de texto sem tools (usada pelo cruzamento do Diário)."""
+        if not self._chave:
+            raise ConfiguracaoInvalida("Assistente sem chave de API configurada.")
+        try:
+            from google import genai
+            from google.genai import errors, types
+        except ModuleNotFoundError as erro:
+            raise ConfiguracaoInvalida(
+                "Esta versão do aplicativo foi instalada sem o assistente."
+            ) from erro
+
+        if self._cliente is None:
+            self._cliente = genai.Client(api_key=self._chave)
+        try:
+            resposta = self._cliente.models.generate_content(
+                model=self._modelo,
+                contents=[types.Content(role="user", parts=[types.Part(text=usuario)])],
+                config=types.GenerateContentConfig(
+                    system_instruction=sistema,
+                    max_output_tokens=max_tokens,
+                    temperature=0.2,
+                ),
+            )
+        except errors.ClientError as erro:
+            if getattr(erro, "code", None) == 429:
+                raise LimiteIAExcedido(
+                    "A cota de uso do Gemini se esgotou por agora. "
+                    "Tente de novo mais tarde."
+                ) from erro
+            raise
+
+        textos = []
+        candidato = resposta.candidates[0] if resposta.candidates else None
+        if candidato and candidato.content and candidato.content.parts:
+            for parte in candidato.content.parts:
+                if getattr(parte, "text", None):
+                    textos.append(parte.text)
+        return "".join(textos).strip()
