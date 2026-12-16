@@ -20,6 +20,7 @@ from app.services import agenda_service, ticket_service
 # Uma segunda-feira, para a grade cair sempre no mesmo lugar.
 SEGUNDA = date(2026, 11, 23)
 QUINTA = date(2026, 11, 26)
+SEXTA = date(2026, 11, 27)
 
 
 def _auth(token: str) -> dict:
@@ -185,12 +186,14 @@ def test_dia_mais_cheio_sai_no_resumo(sessao) -> None:
 # --- O texto que vai ser enviado -------------------------------------------
 
 
-def test_texto_agrupa_por_dia_com_o_rotulo_unico(sessao) -> None:
+def test_texto_segue_modelo_padrao_de_envio(sessao) -> None:
     _obra(
         sessao,
         "Residencial Pontes",
         installer="Alan",
+        assignee="Acta Elevadores",
         dia=QUINTA,
+        fim=SEXTA,
         category="Modernização",
         tower="2",
         state="PE",
@@ -198,8 +201,13 @@ def test_texto_agrupa_por_dia_com_o_rotulo_unico(sessao) -> None:
 
     texto = agenda_service.texto_da_semana(agenda_service.semana(sessao, de=SEGUNDA))
 
-    assert "Quinta 26/11" in texto
-    assert "Alan: Residencial Pontes | MODERNIZAÇÃO/LIFT | Torre 2 | PE" in texto
+    assert texto.startswith("Segue agenda:\n\n")
+    assert "Residencial Pontes - Torre 2\n" in texto
+    assert "Data de Início: 26/11/2026\n" in texto
+    assert "Previsão de Término: 27/11/2026\n" in texto
+    assert "Empresa de Elevador: Acta Elevadores" in texto
+    # Obra de 2 dias aparece uma única vez no texto, com início e previsão de término.
+    assert texto.count("Residencial Pontes") == 1
 
 
 def test_texto_diz_quando_ha_obra_sem_data(sessao) -> None:
@@ -207,17 +215,19 @@ def test_texto_diz_quando_ha_obra_sem_data(sessao) -> None:
 
     texto = agenda_service.texto_da_semana(agenda_service.semana(sessao, de=SEGUNDA))
 
+    assert "Nenhuma obra registrada neste período." in texto
     assert "1 obra(s) sem data não entram nesta agenda." in texto
 
 
-def test_texto_nao_enche_de_fim_de_semana_vazio(sessao) -> None:
-    _obra(sessao, "Obra", installer="Alan", dia=SEGUNDA)
+def test_texto_ordena_obras_por_data_de_inicio(sessao) -> None:
+    _obra(sessao, "Obra Quinta", installer="Alan", assignee="OTIS", dia=QUINTA)
+    _obra(sessao, "Obra Segunda", installer="Alan", assignee="TKE", dia=SEGUNDA)
 
     texto = agenda_service.texto_da_semana(agenda_service.semana(sessao, de=SEGUNDA))
 
+    assert texto.index("Obra Segunda") < texto.index("Obra Quinta")
     assert "Sábado" not in texto
     assert "Domingo" not in texto
-    assert "sem obra registrada" in texto  # dia útil vazio continua aparecendo
 
 
 # --- Rotas ------------------------------------------------------------------
@@ -241,13 +251,15 @@ def test_rota_da_semana_devolve_a_grade(cliente, token, sessao) -> None:
 
 
 def test_rota_do_texto_devolve_o_recado_pronto(cliente, token, sessao) -> None:
-    _obra(sessao, "Obra do Alan", installer="Alan", dia=QUINTA)
+    _obra(sessao, "Obra do Alan", installer="Alan", assignee="TKE", dia=QUINTA)
 
     corpo = cliente.get(
         f"/api/agenda/texto?de={QUINTA.isoformat()}", headers=_auth(token)
     ).json()
 
-    assert "Alan: Obra do Alan" in corpo["texto"]
+    assert "Segue agenda:" in corpo["texto"]
+    assert "Obra do Alan" in corpo["texto"]
+    assert "Empresa de Elevador: TKE" in corpo["texto"]
 
 
 def test_rota_lista_empresas_do_banco(cliente, token, sessao) -> None:

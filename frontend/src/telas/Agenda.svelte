@@ -437,7 +437,7 @@
     <p class="nota">
       Pronta para colar. O sistema não envia nada sozinho — ele prepara.
     </p>
-    <textarea class="texto-corpo" readonly bind:this={campoTexto} value={texto ?? ""}
+    <textarea class="texto-corpo" bind:this={campoTexto} bind:value={texto}
               aria-label="Agenda da semana em texto"></textarea>
     <div class="det-acoes espalhado">
       <span class="nota">{avisoCopia}</span>

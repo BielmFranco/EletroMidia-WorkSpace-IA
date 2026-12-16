@@ -439,44 +439,54 @@ def _resumo(
 # ter. O que ele faz é o trabalho chato: montar o texto já agrupado, com o
 # serviço escrito do mesmo jeito em todas as linhas.
 
-_DIAS_PT = ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
-
-
-def _dia_br(iso: str) -> str:
+def _data_br(iso: str | None) -> str:
+    if not iso:
+        return "Não informada"
     ano, mes, dia = (int(p) for p in iso.split("-"))
-    return f"{_DIAS_PT[date(ano, mes, dia).weekday()]} {dia:02d}/{mes:02d}"
+    return f"{dia:02d}/{mes:02d}/{ano:04d}"
 
 
 def texto_da_semana(dados: dict) -> str:
     """A grade da semana como texto corrido, para colar onde for preciso."""
-    de, ate = dados["de"], dados["ate"]
-    uf = dados.get("estado")
-    prefixo = f"AGENDA {uf}" if uf else "AGENDA"
-    linhas_texto = [
-        f"{prefixo} {_dia_br(de).split()[1]} a {_dia_br(ate).split()[1]}",
-        "",
-    ]
+    linhas_texto = ["Segue agenda:", ""]
 
-    por_dia: dict[str, list[str]] = {dia["data"]: [] for dia in dados["dias"]}
+    vistos: dict[int, dict] = {}
     for linha in dados["linhas"]:
         for celula in linha["celulas"]:
             for obra in celula["obras"]:
-                partes = [obra["title"]]
-                if obra["tipo"]:
-                    partes.append(obra["tipo"])
-                if obra["tower"]:
-                    partes.append(f"Torre {obra['tower']}")
-                if obra["state"]:
-                    partes.append(obra["state"])
-                por_dia[celula["data"]].append(f"  - {linha['nome']}: " + " | ".join(partes))
+                vistos.setdefault(obra["id"], obra)
 
-    for dia in dados["dias"]:
-        itens = por_dia[dia["data"]]
-        if not itens and dia["fim_de_semana"]:
-            continue  # fim de semana vazio não precisa virar linha no recado
-        linhas_texto.append(_dia_br(dia["data"]))
-        linhas_texto.extend(itens or ["  - sem obra registrada"])
+    obras = sorted(
+        vistos.values(),
+        key=lambda o: (
+            o.get("start_date") or "",
+            o.get("end_date") or "",
+            (o.get("title") or "").lower(),
+            o["id"],
+        ),
+    )
+
+    if not obras:
+        linhas_texto.append("Nenhuma obra registrada neste período.")
         linhas_texto.append("")
+    else:
+        for obra in obras:
+            titulo = obra["title"]
+            torre = (obra.get("tower") or "").strip()
+            if torre and torre.lower() not in titulo.lower():
+                titulo = f"{titulo} - Torre {torre}"
+            inicio = _data_br(obra.get("start_date"))
+            termino = _data_br(obra.get("end_date") or obra.get("start_date"))
+            empresa = (obra.get("assignee") or "").strip() or "Não informada"
+            linhas_texto.extend(
+                [
+                    titulo,
+                    f"Data de Início: {inicio}",
+                    f"Previsão de Término: {termino}",
+                    f"Empresa de Elevador: {empresa}",
+                    "",
+                ]
+            )
 
     if dados["resumo"]["sem_data"]:
         linhas_texto.append(
