@@ -13,6 +13,7 @@
         { id: "kanban", rotulo: "Kanban" },
         { id: "agenda", rotulo: "Agenda" },
         { id: "consultor", rotulo: "Consultor" },
+        { id: "diario", rotulo: "Diário" },
       ],
     },
     {

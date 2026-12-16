@@ -86,6 +86,15 @@ class StatusProposta(str, enum.Enum):
     EXECUTADA = "executada"
 
 
+class CadernoDiario(str, enum.Enum):
+    """Os quatro cadernos temáticos da aba Diário."""
+
+    ANOTACOES = "anotacoes"
+    PAUTA = "pauta"
+    LEMBRETES = "lembretes"
+    PAINEL_GERAL = "painel_geral"
+
+
 def _enum(tipo: type[enum.Enum]) -> Enum:
     """Coluna Enum guardada como texto do valor, com CHECK no banco.
 
@@ -328,4 +337,45 @@ class PropostaAcaoIA(Base):
     )
     executed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+
+# --- Diário -----------------------------------------------------------------
+
+
+class EntradaDiario(Base):
+    """Registro de um dos quatro cadernos do Diário.
+
+    No Painel Geral, `resposta_ia` guarda o cruzamento automático gerado a
+    partir do contexto de Kanban/Agenda + entradas recentes dos outros três
+    cadernos, mantendo o histórico completo de anotação → leitura → evolução.
+    """
+
+    __tablename__ = "diario_entradas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    caderno: Mapped[CadernoDiario] = mapped_column(
+        _enum(CadernoDiario), nullable=False, index=True
+    )
+    data_referencia: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    titulo: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    conteudo: Mapped[str] = mapped_column(Text, nullable=False)
+    # JSON estruturado para Pauta de reunião (tópicos, decisões, pendências).
+    detalhes_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    prioritario: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    concluido: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    state: Mapped[str | None] = mapped_column(String(2), nullable=True, index=True)
+    resposta_ia: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ia_motor: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    ia_modelo: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    ia_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=agora, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=agora, onupdate=agora, nullable=False
     )

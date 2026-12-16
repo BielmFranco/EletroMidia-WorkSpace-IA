@@ -23,6 +23,9 @@
     <path d="M12 5v12" />
   {:else if nome === "consultor"}
     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+  {:else if nome === "diario"}
+    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v18H6.5A2.5 2.5 0 0 1 4 18.5z" />
+    <path d="M8 7h7M8 11h7M8 15h4" />
   {:else if nome === "agenda"}
     <rect x="3" y="4" width="18" height="17" rx="2.5" />
     <path d="M3 10h18M8 2v4M16 2v4" />

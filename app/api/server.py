@@ -31,10 +31,11 @@ from app.core.exceptions import (
     RecursoNaoEncontrado,
 )
 from app.database import models
-from app.database.models import Prioridade, Ticket
+from app.database.models import CadernoDiario, Prioridade, Ticket
 from app.importacao import leitor, normalizacao, presets
 from app.importacao.leitor import TabelaPlanilha
 from app.schemas.backup import PedidoRestauracao
+from app.schemas.diario import EntradaDiarioCriar, EntradaDiarioEditar
 from app.schemas.importacao import ArquivoRecebido, PedidoImportacao, PedidoValores
 from app.schemas.kanban import ColunaInstalacao, ColunaMover, ColunaNome, InstaladorNome
 from app.schemas.ticket import (
@@ -44,6 +45,7 @@ from app.schemas.ticket import (
     TicketEditar,
     TicketMover,
 )
+from app.ia import ferramentas as ia_ferramentas
 from app.ia.local import ModeloLocal
 from app.ia.modelo import GeminiModelo
 from app.schemas.ia import MensagemEntrada
@@ -51,6 +53,7 @@ from app.services import (
     agenda_service,
     backup_service,
     dashboard_service,
+    diario_service,
     ia_service,
     importacao_service,
     kanban_service,
@@ -1215,6 +1218,92 @@ def criar_app(
             "resposta": resposta,
             "ferramentas": ferramentas_usadas,
         }
+
+    # --- Diário -------------------------------------------------------------
+
+    @api.get("/diario/resumo")
+    async def diario_resumo(estado: str | None = None) -> dict:
+        """Resumo de Kanban + Agenda para o Painel Geral e contagens por caderno."""
+        uf = _uf_filtro(estado)
+        modelo = app.state.modelo_ia
+        if config.ia_motor == "local" and hasattr(modelo, "descricao"):
+            nome_modelo = modelo.descricao()
+        else:
+            nome_modelo = config.gemini_modelo if config.ia_motor == "gemini" else None
+        with fabrica_sessao() as sessao:
+            contexto = ia_ferramentas.contexto_operacional(sessao, estado=uf)
+            contagens = diario_service.contar_por_caderno(sessao, estado=uf)
+        return {
+            "estado": uf,
+            "panorama": contexto["panorama"],
+            "hoje": contexto["hoje"],
+            "agenda_semana": contexto["agenda_semana"],
+            "criticas_abertas": contexto["criticas_abertas"],
+            "contagens": contagens,
+            "ia": {
+                "habilitada": config.ia_habilitada,
+                "motor": config.ia_motor,
+                "modelo": nome_modelo,
+                "pronto": modelo.pronto() if hasattr(modelo, "pronto") else True,
+            },
+        }
+
+    @api.get("/diario/entradas")
+    async def diario_listar(
+        caderno: str | None = None,
+        estado: str | None = None,
+        limite: int = 100,
+    ) -> dict:
+        uf = _uf_filtro(estado)
+        alvo = None
+        if caderno and caderno.strip():
+            try:
+                alvo = CadernoDiario(caderno.strip())
+            except ValueError as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Caderno inválido: {caderno!r}.",
+                ) from erro
+        with fabrica_sessao() as sessao:
+            itens = diario_service.listar_entradas(
+                sessao, caderno=alvo, estado=uf, limite=limite
+            )
+            return {"itens": [diario_service.serializar(e) for e in itens]}
+
+    # `def` síncrono (thread pool): no Painel Geral, a inferência local leva
+    # segundos e não pode bloquear o event loop do servidor.
+    @api.post("/diario/entradas", status_code=status.HTTP_201_CREATED)
+    def diario_criar(dados: EntradaDiarioCriar) -> dict:
+        with fabrica_sessao() as sessao:
+            entrada = diario_service.criar_entrada(
+                sessao,
+                dados,
+                modelo_ia=app.state.modelo_ia,
+                config=config,
+            )
+            return diario_service.serializar(entrada)
+
+    @api.patch("/diario/entradas/{entrada_id}")
+    async def diario_editar(entrada_id: int, dados: EntradaDiarioEditar) -> dict:
+        with fabrica_sessao() as sessao:
+            try:
+                entrada = diario_service.editar_entrada(sessao, entrada_id, dados)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            return diario_service.serializar(entrada)
+
+    @api.delete("/diario/entradas/{entrada_id}")
+    async def diario_excluir(entrada_id: int) -> dict:
+        with fabrica_sessao() as sessao:
+            try:
+                diario_service.excluir_entrada(sessao, entrada_id)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            return {"id": entrada_id, "excluido": True}
 
     app.include_router(api)
 

@@ -416,6 +416,38 @@ class ModeloLocal:
     def gerar(self, historico: list[dict], declaracoes: list[dict]) -> RespostaModelo:
         return ler_resposta(self._pedir(historico, declaracoes))
 
+    def responder_texto(
+        self, sistema: str, usuario: str, *, max_tokens: int = 350
+    ) -> str:
+        """Chamada direta de texto sem tools (usada pelo cruzamento do Diário)."""
+        servidor = self._obter_servidor()
+        servidor.garantir()
+        corpo = {
+            "messages": [
+                {"role": "system", "content": sistema},
+                {"role": "user", "content": usuario},
+            ],
+            "temperature": 0.2,
+            "max_tokens": max_tokens,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+        pedido = urllib.request.Request(
+            f"{servidor.url}/v1/chat/completions",
+            data=json.dumps(corpo, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {servidor.chave}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(pedido, timeout=ESPERA_RESPOSTA) as r:
+                dados = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as erro:
+            log.warning("Modelo local recusou o pedido do Diário: HTTP %s", erro.code)
+            raise RuntimeError("O modelo local recusou o pedido.") from erro
+        return ler_resposta(dados).texto or ""
+
     def _pedir(self, historico: list[dict], declaracoes: list[dict], *, max_tokens: int | None = None) -> dict:
         servidor = self._obter_servidor()
         servidor.garantir()

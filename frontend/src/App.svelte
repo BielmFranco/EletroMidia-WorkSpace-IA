@@ -17,6 +17,7 @@
   import Kanban from "./telas/Kanban.svelte";
   import Importacoes from "./telas/Importacoes.svelte";
   import Consultor from "./telas/Consultor.svelte";
+  import Diario from "./telas/Diario.svelte";
   import Agenda from "./telas/Agenda.svelte";
   import Lixeira from "./telas/Lixeira.svelte";
   import Configuracoes from "./telas/Configuracoes.svelte";
@@ -44,6 +45,7 @@
     kanban: Kanban,
     importacoes: Importacoes,
     consultor: Consultor,
+    diario: Diario,
     agenda: Agenda,
     lixeira: Lixeira,
     configuracoes: Configuracoes,

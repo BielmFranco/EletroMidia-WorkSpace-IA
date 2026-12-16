@@ -43,6 +43,8 @@ def test_migra_ate_o_fim_com_card_dentro(config) -> None:
     aplicar_migracoes(config)
 
     with motor.connect() as conexao:
+        tabelas = set(inspect(conexao).get_table_names())
+        assert "diario_entradas" in tabelas
         colunas = {c["name"] for c in inspect(conexao).get_columns("kanban_columns")}
         assert "marca_instalacao" in colunas
         assert conexao.scalar(text("SELECT count(*) FROM tickets")) == 1
