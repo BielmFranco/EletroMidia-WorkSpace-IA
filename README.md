@@ -1,6 +1,12 @@
 # Eletromidia WorkSpace — AI Demand Manager
 
-Aplicação desktop *local-first* para Windows (interface **Eletromidia Workspace**) que transforma relatórios operacionais em planilhas (`.xlsx` e `.csv`) em gestão visual: quadro Kanban, agenda semanal de campo por instalador, panorama de indicadores calculados diretamente do banco e um assistente de IA (**Consultor**) com execução local ou em nuvem e aprovação humana obrigatória para alterações.
+[![CI](https://github.com/BielmFranco/EletroMidia-WorkSpace-IA/actions/workflows/ci.yml/badge.svg)](https://github.com/BielmFranco/EletroMidia-WorkSpace-IA/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)
+![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-WAL%20Local--First-003B57?logo=sqlite&logoColor=white)
+![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6)
+
+Aplicação desktop *local-first* para Windows (**Eletromidia Workspace**) que transforma relatórios operacionais em planilhas (`.xlsx` e `.csv`) em gestão visual completa: quadro Kanban, agenda semanal de campo por instalador, filtro global por praça (`PE`, `RS`, `PR` e `Todas`), Diário operacional com leitura cruzada por IA e Consultor determinístico + assistido — tudo com privacidade falha-fechada e aprovação humana obrigatória para alterações.
 
 Todos os dados permanecem na máquina do usuário. A aplicação opera 100% offline por padrão, sem telemetria, sem servidor externo e sem dependências de CDN.
 
@@ -9,20 +15,22 @@ Todos os dados permanecem na máquina do usuário. A aplicação opera 100% offl
 ## Princípios de engenharia
 
 1. **Privacidade falha-fechada:** nenhum dado sai do computador a menos que o usuário habilite explicitamente o motor Gemini com chave válida. O motor local (`llama.cpp`) roda apenas em `127.0.0.1` e nunca faz *fallback* silencioso para a nuvem.
-2. **A IA propõe, o humano aprova:** o modelo possui apenas ferramentas de leitura e de preparo de proposta (`preparar_*`). A escrita no banco só ocorre após clique explícito em **Aprovar**, revalidada pelo backend com prazo de expiração e verificação de estado.
-3. **Zero dados fictícios:** todo indicador, alerta e listagem vem de consultas reais ao SQLite. Telas sem registros informam claramente o estado vazio.
+2. **A IA propõe, o humano aprova:** o modelo possui apenas ferramentas de leitura e de preparo de proposta (`preparar_*`). A escrita no banco só ocorre após clique explícito em **Aprovar**, revalidada pelo backend com prazo de expiração e verificação de estado. No **Diário**, a IA atua exclusivamente em modo leitura cruzada (sugestão).
+3. **Zero dados fictícios:** todo indicador, alerta, prévia documental e listagem vem de consultas reais ao SQLite. Telas sem registros informam claramente o estado vazio.
 4. **Isolamento de dados do usuário:** banco, backups, logs, perfil WebView2 e modelos locais vivem em `%LOCALAPPDATA%\AI-Demand-Manager`, separados dos binários da aplicação para permitir atualizações e reinstalações sem risco aos dados.
 
 ---
 
 ## Funcionalidades principais
 
-- **Quadro Kanban completo:** colunas criáveis, renomeáveis e reordenáveis; *drag-and-drop* com rolagem automática; coluna de *Instalação marcada* acionada automaticamente ao definir data de serviço; edição de obras de um ou vários dias; busca tolerante a acentos e caixa; filtros combinados em 6 eixos e ações em lote (mover e excluir).
-- **Importação e reimportação transacional:** leitura de `.xlsx` e `.csv`, reconhecimento automático de layout por *presets*, mapeamento *de/para* entre status da planilha e colunas do quadro, prévia sem escrita no banco e deduplicação/atualização incremental por identificador externo (`external_id`), preservando campos editados apenas no app.
-- **Agenda semanal de campo:** grade semanal agrupada por instalador ou empresa, ocupação diária para serviços de múltiplos dias, linha de instaladores disponíveis por dia, cadastro com padronização automática de grafias e exportação da programação em texto pronto para envio.
+- **Filtro global por Praça / Estado (`PE`, `RS`, `PR` e `Todas`):** seletor persistente na barra superior que isola Kanban, Agenda, Consultor, Diário, Importações e Lixeira por estado sem misturar operações entre praças.
+- **Quadro Kanban completo:** colunas criáveis, renomeáveis e reordenáveis; *drag-and-drop* com rolagem automática; coluna de *Instalação marcada* acionada automaticamente ao definir data de serviço; edição de obras de um ou vários dias (início e término); campo de **Endereço**; busca tolerante a acentos e caixa; filtros combinados em 6 eixos e ações em lote (mover e excluir).
+- **Importação e reimportação transacional:** leitura de `.xlsx` e `.csv`, reconhecimento automático de layout por *presets* (`Status Obras` mapeando `Ponto`, `Nº Obra`, `Estado`, `Endereço`, `Manutenção dos Elevadores`, `Instalador`, datas e `Status`), mapeamento *de/para* de colunas, prévia sem escrita no banco e deduplicação/atualização incremental por `external_id` + `state`, preservando campos editados apenas no app.
+- **Agenda semanal de campo:** grade semanal agrupada por instalador ou empresa, ocupação diária para serviços de múltiplos dias, linha de instaladores disponíveis por dia, cadastro com padronização automática de grafias e exportação da programação em texto editável pronto para envio (`Nome da Obra`, `Endereço`, `Data de Início`, `Previsão de Término`, `Empresa de Elevador`).
+- **Diário operacional:** quatro pastas digitais em Glassmorphism (`Painel Geral`, `Anotações do dia`, `Pauta de reunião` e `Importante / Lembretes`) com prévias reais dos registros, visão dedicada estilo bloco de notas com busca em tempo real e **Painel Geral** integrando resumo ao vivo de Kanban + Agenda com leitura cruzada pela IA local (`Qwen3.5-2B`) ou Gemini.
 - **Consultor (Panorama + IA):**
   - *Panorama determinístico:* alertas operacionais, obras críticas sem instalador, cobertura da agenda e resumo do dia — funciona mesmo com a IA desligada.
-  - *Chat assistido:* consultas em português sobre demandas, colunas e agenda (motor local `Qwen3.5-2B` via `llama.cpp` ou Google Gemini) e proposta de movimentação de cards com aprovação na interface.
+  - *Chat assistido:* consultas em português sobre demandas, colunas e agenda e proposta de movimentação de cards com aprovação na interface.
 - **Proteção e recuperação de dados:** Lixeira (*soft delete* com restauração ou exclusão definitiva), backup automático rotativo via `sqlite3.backup` antes de migrações, restauração pela interface e trava de compatibilidade que impede versões antigas do executável de abrirem um banco mais recente.
 - **Acessibilidade e personalização visual:** temas escuro e claro, controle de escala tipográfica, brilho e opacidade na Central de Acessibilidade e respeito a `prefers-reduced-motion`.
 
@@ -38,7 +46,7 @@ Todos os dados permanecem na máquina do usuário. A aplicação opera 100% offl
 | **Planilhas** | `openpyxl` (`.xlsx`) e `csv` da biblioteca padrão (sem `pandas`/`numpy` para manter o instalador leve) |
 | **Frontend** | `Svelte 5`, `Vite 7`, CSS escopado por tokens e fonte `Inter Variable` embutida offline (CSP `self`) |
 | **Inteligência Artificial** | Motor local `llama.cpp` (`Qwen3.5-2B-Q4_K_M.gguf`) ou `google-genai` (API Gemini) |
-| **Qualidade e Build** | `pytest` (497 testes), `Vitest` + Testing Library (74 testes), `PyInstaller` e `Inno Setup` |
+| **Qualidade e Build** | `pytest` (514 testes), `Vitest` + Testing Library (82 testes), GitHub Actions CI, `PyInstaller` e `Inno Setup` |
 
 ---
 
@@ -48,12 +56,12 @@ Todos os dados permanecem na máquina do usuário. A aplicação opera 100% offl
 |---|---|---|
 | 1 | Fundação: janela desktop, API local autenticada por sessão, log rotativo, configuração | **Concluída** |
 | 2 | Persistência: SQLite em WAL, modelos, migrações Alembic e camada de serviços | **Concluída** |
-| 3 | Importação e reimportação de planilhas com *presets*, mapeamento e prévia | **Concluída** |
-| 4 | Kanban com *drag-and-drop*, filtros, seleção em lote, Agenda semanal e Lixeira | **Concluída** |
+| 3 | Importação e reimportação de planilhas com *presets*, endereço, mapeamento e prévia | **Concluída** |
+| 4 | Kanban com *drag-and-drop*, filtros, praças (`PE`/`RS`/`PR`), seleção em lote, Agenda semanal e Lixeira | **Concluída** |
 | 5 | Panorama operacional com indicadores e alertas reais integrado ao Consultor | **Concluída** |
-| 6 | Consultor de IA para consultas (motor local `llama.cpp` offline e integração Gemini) | **Concluída** |
+| 6 | Consultor de IA e Diário operacional com leitura cruzada (motor local `llama.cpp` offline e Gemini) | **Concluída** |
 | 7 | Autonomia híbrida: propostas de ação com aprovação explícita | **Em andamento** (mover card entregue) |
-| 8 | Suíte de testes automatizados, backup/restauração, CSP estrita e travas de banco | **Concluída** |
+| 8 | Suíte de testes automatizados, CI, backup/restauração, CSP estrita e travas de banco | **Concluída** |
 | 9 | Empacotamento Windows (`PyInstaller`) e instalador sem privilégio de administrador (`Inno Setup`) | **Concluída** |
 
 ---
@@ -61,6 +69,7 @@ Todos os dados permanecem na máquina do usuário. A aplicação opera 100% offl
 ## Estrutura do repositório
 
 ```text
+├── .github/workflows/  # Pipeline CI (pytest no Windows + Vitest/Vite build)
 ├── app/
 │   ├── api/            # Rotas FastAPI, CSP, autenticação por token e entrega do frontend
 │   ├── core/           # Configuração (.env), diretórios de dados, logging e exceções
@@ -68,11 +77,11 @@ Todos os dados permanecem na máquina do usuário. A aplicação opera 100% offl
 │   ├── ia/             # Protocolo ModeloIA, cliente Gemini, servidor local llama.cpp e ferramentas
 │   ├── importacao/     # Leitores (.xlsx/.csv), normalização e presets de relatórios
 │   ├── schemas/        # Contratos e validações Pydantic
-│   ├── services/       # Regras de negócio (tickets, kanban, agenda, importação, painel, backup, IA)
+│   ├── services/       # Regras de negócio (tickets, kanban, agenda, diário, importação, painel, backup, IA)
 │   ├── main.py         # Ponto de entrada: migra banco, sobe servidor local e abre WebView2
 │   └── servidor.py     # Servidor Uvicorn em thread com porta efêmera
 ├── frontend/
-│   ├── src/            # Código-fonte Svelte 5 (telas, componentes, estado e tokens CSS)
+│   ├── src/            # Código-fonte Svelte 5 (telas, componentes, diário, estado e tokens CSS)
 │   └── dist/           # Build estático versionado entregue pela API e pelo PyInstaller
 ├── tests/              # Suíte pytest (isolada em diretórios temporários)
 ├── docs/               # Arquitetura, banco, design system, desenvolvimento e estado do projeto
@@ -129,7 +138,7 @@ python -m pytest
 
 # Interface (Svelte 5 / Vitest)
 cd frontend
-npm install
+npm ci
 npm test
 ```
 
@@ -192,4 +201,6 @@ Estrutura criada na pasta de dados do usuário:
 - [`docs/DESIGN.md`](docs/DESIGN.md) — sistema visual, tokens de cor, tipografia e anatomia dos componentes
 - [`docs/FERRAMENTAS.md`](docs/FERRAMENTAS.md) — recursos suportados pelo WebView2 sob CSP estrita
 - [`docs/ESTADO.md`](docs/ESTADO.md) — histórico de entregas, riscos mapeados e próximos marcos
-- [`AGENTS.md`](AGENTS.md) — diretrizes inegociáveis de segurança, privacidade e verificação para contribuições
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — guia de contribuição, commits e validação
+- [`SECURITY.md`](SECURITY.md) — política de segurança, privacidade local-first e relato de vulnerabilidades
+- [`AGENTS.md`](AGENTS.md) — diretrizes inegociáveis de segurança, privacidade e verificação

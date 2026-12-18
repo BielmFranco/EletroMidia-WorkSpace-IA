@@ -22,8 +22,10 @@ facilidade. (Decisão detalhada em `docs/ARCHITECTURE.md`.)
 ## Migrações (Alembic)
 
 O usuário **nunca** roda `alembic`. A aplicação chama `preparar_banco()` ao
-iniciar, que aplica `upgrade head` e semeia as colunas padrão. Migrações ficam
-em `app/database/migrations/versions/` e são empacotadas no `.exe` (Fase 9).
+iniciar, que faz backup automático, verifica compatibilidade de versão (recusa
+abrir banco mais novo que o executável), aplica `upgrade head` e semeia as
+colunas padrão quando o quadro está vazio. Migrações ficam em
+`app/database/migrations/versions/` e são empacotadas no `.exe`.
 
 Migração nova, em desenvolvimento:
 
@@ -38,45 +40,55 @@ renomear coluna ele lê como drop+create (perderia dados). `env.py` usa
 
 ## Tabelas
 
-**`tickets`** — a demanda.
+**`tickets`** — a demanda (centro do sistema).
 - `status_id` → FK `kanban_columns`. Status é a coluna, não um texto: renomear
   a coluna não deixa o ticket órfão.
 - `priority` — `baixa` \| `media` \| `alta` \| `critica` (CHECK no banco).
-- `excluido_em` — soft delete. Preenchido, o ticket some das telas mas fica no
-  banco, recuperável.
-- `(source_import_id, external_id)` único — o mesmo registro não reimporta
-  duplicado.
+- `assignee`, `installer`, `tower`, `address`, `state` (UF) — dados operacionais
+  da obra (empresa de elevadores, instalador, torre, endereço e praça).
+- `start_date` / `end_date` — período do serviço usado pela Agenda semanal. Sem
+  coluna de data na planilha, a data pode ser lida do título da obra; coluna
+  mapeada sempre vence o texto livre.
+- `excluido_em` — soft delete. Preenchido, o ticket vai para a Lixeira,
+  recuperável até exclusão definitiva.
+- `(source_import_id, external_id)` único — rastreabilidade da planilha de
+  origem; a deduplicação entre importações usa `external_id` + `state`.
 - `created_at` / `updated_at` / `completed_at` — UTC, com fuso.
 
-**`ticket_history`** — toda alteração, com `source` (`manual` \| `ia` \|
-`importacao`). Nunca editada. É a trilha que a Fase 7 exige da IA. FK para
-`tickets` com `ON DELETE CASCADE`.
+**`ticket_history`** — trilha de auditoria imutável de toda alteração, com
+`source` (`manual` \| `ia` \| `importacao`). FK para `tickets` com
+`ON DELETE CASCADE`.
 
-**`kanban_columns`** — `name` (único), `position`. Semeada com Backlog, A fazer,
-Em andamento, Em revisão, Concluído na primeira abertura. Só semeia quadro
-vazio, para não recriar coluna que o usuário removeu. A partir daí o quadro
-é do usuário: criar, renomear, reordenar e excluir coluna sai pela tela
-(`/api/colunas`). A coluna de maior `position` é a que marca conclusão.
+**`kanban_columns`** — `name` (único), `position`, `marca_instalacao`. Semeada
+com Backlog, A fazer, Em andamento, Em revisão e Concluído apenas quando o
+quadro está vazio. A coluna marcada com `marca_instalacao` recebe
+automaticamente cards que ganham data de instalação; a coluna de maior
+`position` marca conclusão.
 
-`tickets.start_date` / `end_date` são o período do serviço, e é por eles
-que a agenda monta a semana. Sem coluna de data na planilha, a data é lida
-do próprio título da obra ("Residencial Pontes - 11/12/2026"); coluna
-mapeada sempre vence o texto livre.
+**`installers`** — cadastro canônico da equipe de campo (`name` único), usado
+pelo card e pela Agenda para padronizar grafias.
 
-**`imports`** — `filename`, `imported_at`, `records_count`, `status`
-(`concluida` \| `erro` \| `parcial`). Preenchida na Fase 3.
+**`imports`** — `filename`, `imported_at`, `records_count`, `updated_count`,
+`status` (`concluida` \| `erro` \| `parcial`).
 
-**`ai_conversations`, `ai_messages`, `ai_action_proposals`** — criadas agora,
-**vazias**. Usadas nas fases 6 e 7. Entram já para não haver migração nova só
-para elas depois. `ai_action_proposals` guarda a ação da IA (`payload` JSON),
-com `status` e `expires_at` para impedir execução de proposta velha ou repetida.
+**`diario_entradas`** — registros da aba **Diário** (`caderno`: `anotacoes` \|
+`pauta` \| `lembretes` \| `painel_geral`, `data_referencia`, `titulo`,
+`conteudo`, `detalhes_json`, `prioritario`, `concluido`, `state`,
+`resposta_ia`, `ia_motor`, `ia_modelo`, `ia_erro`). Indexada por `caderno`,
+`data_referencia` e `state`.
+
+**`ai_conversations`, `ai_messages`, `ai_action_proposals`** — histórico do
+Consultor e propostas de ação da IA (`payload` JSON, `status` e `expires_at`
+para impedir execução de proposta expirada ou repetida).
 
 ## IDs
 
-Inteiro sequencial (decisão do usuário, 15/11/2026). Simples e legível para um
-usuário. Se um dia houver sincronização entre máquinas, vira migração para UUID.
+Inteiro sequencial (simples e legível para uso local). Se um dia houver
+sincronização entre máquinas, vira migração para UUID.
 
-## Backup
+## Backup e restauração
 
-Backup/restauração entra na Fase 8. Por ora, o banco é um arquivo: copiar
-`ai_demand.db` (com o app fechado) é um backup válido.
+Backup automático rotativo via `sqlite3.backup` antes de migrações (máximo 1 a
+cada 12h, mantendo os 10 mais recentes) e backup/restauração manual pela aba
+**Configurações**. Antes de restaurar, o estado atual também é salvo em cópia
+de segurança.

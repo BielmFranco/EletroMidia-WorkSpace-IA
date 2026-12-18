@@ -3,8 +3,8 @@
 Documento vivo. Diz onde o AI Demand Manager está hoje, o que falta e em que
 ordem seguir. Atualize-o quando o estado mudar, em vez de acumular versões.
 
-Última atualização: **25/11/2026**. Código em `origin/main` até `33f9bff`.
-Suíte: **178 testes verdes** (`python -m pytest`, rodado em 25/11).
+Última atualização: **18/12/2026**. Código em `origin/main` até `adcf02a`.
+Suíte: **514 testes backend verdes** (`python -m pytest`) e **82 testes frontend verdes** (`npm test`).
 
 ---
 
@@ -68,6 +68,10 @@ Três regras que decidem quase toda discussão de escopo:
 | Reimportação que atualiza o card | **novo em 25/11** | relatório real reimportado |
 | Lead time pelas datas reais do serviço | **novo em 25/11** | verificado na tela |
 | Instalador Windows sem admin | funcionando | instalado em PC corporativo limpo |
+| Edição de início e término de obras prolongadas no card | **entregue** | testes + validado na tela |
+| Filtro global por Praça/Estado (`PE`, `RS`, `PR` e `Todas`) em todo o sistema | **entregue** | testes (`test_pracas.py`, `pracas.teste.js`) + validado no app |
+| Aba Diário com 4 pastas digitais em Glassmorphism, visão dedicada estilo bloco de notas e leitura cruzada por IA no Painel Geral | **entregue** | testes (`test_diario.py`, `Diario.teste.js`) + QA visual + `llama-server` real |
+| Campo `Endereço` na obra (migração `a9e4c1b72d08`, preset de importação, card e novo modelo editável da Agenda semanal) | **entregue** | testes (`test_agenda_semana.py`) + migração validada |
 
 ### O que entrou hoje (Pacote A)
 
