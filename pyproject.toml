@@ -1,3 +1,10 @@
+[project]
+name = "eletromidia-workspace-ai-demand-manager"
+version = "0.1.0"
+description = "Aplicação desktop local-first para gestão de demandas em Kanban, Agenda semanal, Diário operacional e Consultor de IA."
+readme = "README.md"
+requires-python = ">=3.11"
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]

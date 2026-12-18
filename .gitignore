@@ -9,13 +9,15 @@ __pycache__/
 .env
 .env.local
 
-# Dados do usuário (nunca versionar)
+# Dados do usuário e ambientes locais de desenvolvimento (nunca versionar)
 *.db
 *.sqlite
 *.sqlite3
 logs/
 imports/
 backups/
+.dados-dev/
+.dev-local/
 
 # Planilhas de trabalho — fixtures de teste entram pela exceção abaixo
 *.xlsx

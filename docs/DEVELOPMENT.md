@@ -151,5 +151,3 @@ pedido de alteração é recusado antes do modelo.
   o `httpx2` estiver estável.
 - O console do Windows mostra acentos errados no stdout. O `app.log` é UTF-8 e
   está correto; é ele que vale para investigar.
-- `docs/DATABASE.md`, `docs/IMPORTS.md` e `docs/AI_AGENT.md` serão escritos nas
-  fases 2, 3 e 6, quando houver o que descrever.
