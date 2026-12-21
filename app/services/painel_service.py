@@ -32,7 +32,8 @@ ROTULO_CAMPO = {
     "installer": "Instalador",
     "start_date": "Data de instalação",
     "end_date": "Fim do serviço",
-    "due_date": "Prazo",
+    "due_date": "Data limite",
+    "address": "Endereço",
     "category": "Categoria",
     "tower": "Torre",
     "state": "Estado",
@@ -117,6 +118,10 @@ def visao(
 
     criticas = [t for t in abertos if t.priority == Prioridade.CRITICA]
     vencidos = [t for t in abertos if t.due_date is not None and t.due_date < hoje]
+    limite_7d = hoje + timedelta(days=7)
+    vencendo_7d = [
+        t for t in abertos if t.due_date is not None and hoje <= t.due_date <= limite_7d
+    ]
     criticas_sem_instalador = [t for t in criticas if not (t.installer or "").strip()]
 
     por_prioridade = [
@@ -133,6 +138,14 @@ def visao(
             {
                 "nivel": "risco",
                 "texto": f"{len(vencidos)} obra(s) com prazo de contrato vencido e ainda em aberto.",
+                "destino": "kanban",
+            }
+        )
+    if vencendo_7d:
+        alertas.append(
+            {
+                "nivel": "atencao",
+                "texto": f"{len(vencendo_7d)} obra(s) com data limite nos próximos 7 dias.",
                 "destino": "kanban",
             }
         )
@@ -174,6 +187,7 @@ def visao(
         "com_data": len(com_data),
         "sem_data": sem_data,
         "prazo_vencido": len(vencidos),
+        "prazo_7_dias": len(vencendo_7d),
         "colunas": len(kanban_service.listar_colunas(sessao)),
         "por_prioridade_abertas": por_prioridade,
         "por_coluna": dashboard_service._por_coluna(sessao, estado=uf),

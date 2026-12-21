@@ -164,3 +164,22 @@ def test_rotas_respondem_e_exigem_token(cliente, token) -> None:
     assert cliente.get("/api/painel", headers=_auth(token)).status_code == 200
     assert cliente.get("/api/painel/dia?data=2026-12-03", headers=_auth(token)).status_code == 200
     assert cliente.get("/api/painel/dia?data=03/12", headers=_auth(token)).status_code == 400
+
+
+def test_alerta_limite_7_dias_e_preset_limite_contrato(sessao) -> None:
+    from app.importacao import presets
+
+    detectado = presets.detectar(
+        ["Nº Obra", "Ponto", "Estado", "Manutenção dos Elevadores", "Limite Contrato"]
+    )
+    assert detectado is not None
+    assert detectado[1].due_date == "Limite Contrato"
+
+    _card(sessao, "Vence em 5 dias", criado=_as(HOJE), due_date=HOJE + timedelta(days=5))
+    _card(sessao, "Vence em 20 dias", criado=_as(HOJE), due_date=HOJE + timedelta(days=20))
+
+    v = painel_service.visao(sessao, hoje=HOJE, fuso=UTC)
+    assert v["prazo_7_dias"] == 1
+    assert any(
+        "1 obra(s) com data limite nos próximos 7 dias." in a["texto"] for a in v["alertas"]
+    )

@@ -141,11 +141,19 @@ describe("diálogo do card", () => {
     expect(corpo.end_date).toBeNull();
   });
 
-  it("manda o instalador e nunca mais o prazo", async () => {
-    const corpo = await editarCom("2026-12-03");
+  it("manda o instalador e a data limite do contrato quando preenchida", async () => {
+    corrigir.mockClear();
+    const { component } = render(DialogoCard, { colunas: COLUNAS, aoSalvar: vi.fn() });
+    component.abrirEdicao({ ...TICKET, due_date: "2026-12-28" });
+    await Promise.resolve();
 
+    expect(screen.getByLabelText("Data limite")).toHaveValue("2026-12-28");
+    await fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await assentar();
+
+    const corpo = corrigir.mock.calls[0][1];
     expect(corpo.installer).toBe("Alan de Jesus");
-    expect(corpo).not.toHaveProperty("due_date");
+    expect(corpo.due_date).toBe("2026-12-28");
   });
 
   it("avisa antes de salvar para qual coluna o card vai", async () => {

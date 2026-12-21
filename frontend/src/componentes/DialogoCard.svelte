@@ -48,6 +48,7 @@
     installer: "",
     start_date: "",
     end_date: "",
+    due_date: "",
     category: "",
     address: "",
     state: "",
@@ -107,6 +108,7 @@
       installer: "",
       start_date: "",
       end_date: "",
+      due_date: "",
       category: "",
       address: "",
       state: pracaAtiva || "",
@@ -131,6 +133,7 @@
       // Obra de 1 dia abre com término vazio: remarcar o início não estica
       // nem quebra o período sem o usuário pedir.
       end_date: fim && fim !== inicio ? fim : "",
+      due_date: ticket.due_date ?? "",
       category: ticket.category ?? "",
       address: ticket.address ?? "",
       state: ticket.state ?? "",
@@ -174,6 +177,7 @@
         if (form.assignee.trim()) corpo.assignee = form.assignee.trim();
         if (instalador) corpo.installer = instalador;
         if (intervalo.start_date) Object.assign(corpo, intervalo);
+        if (form.due_date) corpo.due_date = form.due_date;
         if (form.category.trim()) corpo.category = form.category.trim();
         if (form.address.trim()) corpo.address = form.address.trim();
         if (uf) corpo.state = uf;
@@ -190,6 +194,7 @@
           assignee: form.assignee.trim() || null,
           installer: instalador,
           ...intervalo,
+          due_date: form.due_date || null,
           category: form.category.trim() || null,
           address: form.address.trim() || null,
           state: uf,
@@ -332,8 +337,8 @@
 
     <div class="par">
       <label>
-        Categoria
-        <input class="campo" type="text" maxlength="80" bind:value={form.category} />
+        Data limite
+        <input class="campo" type="date" bind:value={form.due_date} />
       </label>
       <label>
         Praça (UF)
@@ -345,6 +350,11 @@
         </select>
       </label>
     </div>
+
+    <label>
+      Categoria
+      <input class="campo" type="text" maxlength="80" bind:value={form.category} />
+    </label>
 
     <!-- Dito antes de salvar, não depois: com data, o card vai para a agenda
          e anda para a coluna de instalação marcada. -->
