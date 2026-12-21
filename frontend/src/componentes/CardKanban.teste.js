@@ -79,4 +79,36 @@ describe("card do quadro", () => {
     const marca = screen.getByRole("button", { name: /^Selecionar:/ });
     expect(marca).toHaveAttribute("aria-pressed", "true");
   });
+
+  it("sinaliza data limite: normal (>7d), alerta de 1 semana (<=7d), vencido e concluído", () => {
+    const { unmount: u1 } = render(CardKanban, {
+      ticket: { ...TICKET, due_date: "2026-12-25" },
+      hojeIso: "2026-12-21",
+      aoAbrir: vi.fn(),
+      aoAlternar: vi.fn(),
+    });
+    const alerta = screen.getByText("Limite 25/12/2026 · 4d");
+    expect(alerta).toHaveClass("prazo-alerta");
+    u1();
+
+    const { unmount: u2 } = render(CardKanban, {
+      ticket: { ...TICKET, due_date: "2026-12-18" },
+      hojeIso: "2026-12-21",
+      aoAbrir: vi.fn(),
+      aoAlternar: vi.fn(),
+    });
+    const vencido = screen.getByText("Limite 18/12/2026 · vencido");
+    expect(vencido).toHaveClass("prazo-vencido");
+    u2();
+
+    render(CardKanban, {
+      ticket: { ...TICKET, due_date: "2026-12-18" },
+      hojeIso: "2026-12-21",
+      concluido: true,
+      aoAbrir: vi.fn(),
+      aoAlternar: vi.fn(),
+    });
+    const concluido = screen.getByText("Limite 18/12/2026");
+    expect(concluido).toHaveClass("prazo-normal");
+  });
 });

@@ -552,6 +552,7 @@
               {ticket}
               {modoSelecao}
               selecionado={selecionados.has(ticket.id)}
+              concluido={coluna.id === colunas[colunas.length - 1]?.id}
               aoAbrir={(t) => dialogo.abrirEdicao(t)}
               aoAlternar={alternar}
               aoArrastar={comecarArrasto}

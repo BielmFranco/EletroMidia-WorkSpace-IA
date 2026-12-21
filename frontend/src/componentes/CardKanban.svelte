@@ -1,16 +1,62 @@
 <script>
-  import { diaMes, textoPeriodo } from "../lib/formato.js";
+  import { diaMes, isoHoje, textoPeriodo } from "../lib/formato.js";
   import IconePrioridade from "./IconePrioridade.svelte";
 
   let {
     ticket,
     modoSelecao = false,
     selecionado = false,
+    concluido = false,
+    hojeIso = isoHoje(),
     aoAbrir,
     aoAlternar,
     aoArrastar,
     aoSoltar,
   } = $props();
+
+  function diasAte(alvoIso, baseIso) {
+    const [a1, m1, d1] = baseIso.split("-").map(Number);
+    const [a2, m2, d2] = alvoIso.split("-").map(Number);
+    return Math.round(
+      (Date.UTC(a2, m2 - 1, d2) - Date.UTC(a1, m1 - 1, d1)) / 86_400_000,
+    );
+  }
+
+  const limite = $derived.by(() => {
+    if (!ticket.due_date) return null;
+    const dataCurta = diaMes(ticket.due_date);
+    if (concluido) {
+      return { classe: "normal", rotulo: `Limite ${dataCurta}`, dica: "Data limite do contrato" };
+    }
+    const dias = diasAte(ticket.due_date, hojeIso);
+    if (dias < 0) {
+      const atraso = Math.abs(dias);
+      return {
+        classe: "vencido",
+        rotulo: `Limite ${dataCurta} · vencido`,
+        dica: `Data limite vencida há ${atraso} ${atraso === 1 ? "dia" : "dias"}`,
+      };
+    }
+    if (dias === 0) {
+      return {
+        classe: "alerta",
+        rotulo: `Limite hoje (${dataCurta})`,
+        dica: "Vence hoje — alerta de limite",
+      };
+    }
+    if (dias <= 7) {
+      return {
+        classe: "alerta",
+        rotulo: `Limite ${dataCurta} · ${dias}d`,
+        dica: `Faltam ${dias} ${dias === 1 ? "dia" : "dias"} para o limite (alerta de 1 semana)`,
+      };
+    }
+    return {
+      classe: "normal",
+      rotulo: `Limite ${dataCurta}`,
+      dica: `Data limite do contrato (faltam ${dias} dias)`,
+    };
+  });
 </script>
 
 <!-- No modo de seleção a bolinha fica ao LADO do card, como a do Instagram:
@@ -66,8 +112,10 @@
             {textoPeriodo(ticket.start_date, ticket.end_date)}
           </span>
         {/if}
-        {#if ticket.due_date}
-          <span class="prazo" title="Prazo de contrato">Prazo {diaMes(ticket.due_date)}</span>
+        {#if limite}
+          <span class="prazo prazo-{limite.classe}" title={limite.dica}>
+            {limite.rotulo}
+          </span>
         {/if}
         {#if ticket.installer}<span class="etiqueta">{ticket.installer}</span>{/if}
         {#if ticket.category}<span class="etiqueta">{ticket.category}</span>{/if}
@@ -192,7 +240,29 @@
   }
 
   .prazo {
-    color: var(--text-3);
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--pill);
+    border: 1px solid var(--border-forte);
+    color: var(--text-2);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .prazo-alerta {
+    color: var(--amber);
+    border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+    background: color-mix(in srgb, var(--amber) 14%, transparent);
+    font-weight: 600;
+  }
+
+  .prazo-vencido {
+    color: var(--red);
+    border-color: color-mix(in srgb, var(--red) 45%, transparent);
+    background: var(--red-soft);
+    font-weight: 600;
   }
 
   .card-dono {

@@ -59,6 +59,7 @@ STATUS_OBRAS = Preset(
         "state": "estado",
         "address": ("endereco", "enderecocompleto", "logradouro"),
         "assignee": "manutencaodoselevadores",
+        "due_date": "limitecontrato",
         "priority": "prazoemdias",
         # Quem executa e quando. O relatório traz as datas com hora
         # ("08/05/2025 12:11"); o normalizador descarta a hora.
