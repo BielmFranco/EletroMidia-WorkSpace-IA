@@ -317,3 +317,38 @@ def test_consultor_le_e_prepara_alteracoes_no_diario_com_aprovacao(sessao) -> No
     assert prep_del["proposta"]["tipo"] == "excluir_diario"
     proposta_service.aprovar(sessao, prep_del["proposta"]["id"])
     assert diario_service.listar_entradas(sessao, caderno=CadernoDiario.LEMBRETES, estado="PE") == []
+
+
+def test_buscar_demandas_cruza_diario_e_recorta_trecho_em_nota_longa(sessao) -> None:
+    from app.ia import ferramentas
+
+    _criar_ticket(sessao, "Tauari - AGURDANDO DATA", state="PE")
+    diario_service.criar_entrada(
+        sessao,
+        EntradaDiarioCriar(
+            caderno=CadernoDiario.ANOTACOES,
+            titulo="TAUARI - DIA 22 ATUALIZAR",
+            conteudo="Vamos retornar no dia 22 no tauari TKE",
+            state="PE",
+        ),
+    )
+    texto_longo = ("Introdução operacional. " * 40) + "\n6. VISTORIAS\nGirassol - Torre A pendente."
+    diario_service.criar_entrada(
+        sessao,
+        EntradaDiarioCriar(
+            caderno=CadernoDiario.ANOTACOES,
+            titulo="Demanda Atlas - PE",
+            conteudo=texto_longo,
+            state="PE",
+        ),
+    )
+
+    # Buscar demanda por texto já traz notas do Diário relacionadas
+    res_tauari = ferramentas.buscar_demandas(sessao, busca="Tauari", estado="PE")
+    assert len(res_tauari["notas_diario"]) == 1
+    assert "TAUARI - DIA 22 ATUALIZAR" in res_tauari["frase"]
+
+    # Buscar termo no fim de uma nota longa devolve o trecho ao redor do termo
+    res_girassol = ferramentas.buscar_diario(sessao, busca="Girassol", estado="PE")
+    assert res_girassol["total_encontradas"] == 1
+    assert "Girassol - Torre A pendente" in res_girassol["entradas"][0]["conteudo"]

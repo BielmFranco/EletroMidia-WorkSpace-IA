@@ -27,7 +27,11 @@
     buscar_demandas: "busca de demandas",
     panorama_operacao: "panorama",
     agenda_da_semana: "agenda",
+    buscar_diario: "Diário",
     preparar_mover_card: "preparo de mudança",
+    preparar_criar_diario: "proposta no Diário",
+    preparar_editar_diario: "edição no Diário",
+    preparar_excluir_diario: "exclusão no Diário",
   };
 
   // Só perguntas que as consultas do modelo conseguem responder.

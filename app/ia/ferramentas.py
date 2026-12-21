@@ -469,12 +469,24 @@ def buscar_demandas(
         + (f", mostrando {len(demandas)}" if len(demandas) < total else "")
         + (f": {titulos}." if demandas else ".")
     )
-    return {
+    retorno = {
         "total_encontradas": total,
         "mostrando": len(demandas),
         "frase": frase,
         "demandas": demandas,
     }
+    if (busca or "").strip():
+        diario = buscar_diario(sessao, busca=busca, limite=5, estado=estado)
+        if diario["entradas"]:
+            resumo_notas = "; ".join(
+                f"{n['titulo'] or 'Nota'}: {n['conteudo']}"
+                for n in diario["entradas"][:3]
+            )
+            retorno["notas_diario"] = diario["entradas"]
+            retorno["frase"] += (
+                f" No Diário ({diario['total_encontradas']}): {resumo_notas}."
+            )
+    return retorno
 
 
 def preparar_mover_card(
@@ -488,6 +500,31 @@ def preparar_mover_card(
     return proposta_service.preparar_mover(
         sessao, card=card, coluna=coluna, estado=estado
     )
+
+
+def _trecho_relevante(texto: str, termo_norm: str, *, limite: int = 500) -> str:
+    """Recorta texto longo ao redor do termo buscado para não perder o trecho certo."""
+    limpo = (texto or "").strip()
+    if len(limpo) <= limite:
+        return limpo
+    if termo_norm:
+        # Mapeia posição no texto normalizado (sem acento, minúsculo) para o original.
+        base = "".join(
+            c
+            for c in unicodedata.normalize("NFKD", limpo)
+            if not unicodedata.combining(c)
+        ).lower()
+        pos = base.find(termo_norm)
+        if pos >= 0:
+            inicio = max(0, pos - 120)
+            fim = min(len(limpo), inicio + limite)
+            trecho = limpo[inicio:fim].strip()
+            if inicio > 0:
+                trecho = "…" + trecho
+            if fim < len(limpo):
+                trecho = trecho + "…"
+            return trecho
+    return limpo[: limite - 1].rstrip() + "…"
 
 
 def buscar_diario(
@@ -537,9 +574,7 @@ def buscar_diario(
 
     itens = []
     for e in filtradas[:limite]:
-        texto = (e.conteudo or "").strip()
-        if len(texto) > 400:
-            texto = texto[:397].rstrip() + "…"
+        texto = _trecho_relevante(e.conteudo or "", termo, limite=500)
         itens.append(
             {
                 "id": e.id,
