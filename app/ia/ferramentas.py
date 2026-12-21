@@ -490,14 +490,151 @@ def preparar_mover_card(
     )
 
 
-# Ligação nome -> função. Só leitura.
+def buscar_diario(
+    sessao: Session,
+    *,
+    busca: str = "",
+    caderno: str = "",
+    dias: int = 30,
+    limite: int = 15,
+    estado: str | None = None,
+) -> dict:
+    """Consulta entradas do Diário (anotações, pautas, lembretes e painel geral)."""
+    from app.database.models import EntradaDiario
+
+    limite = max(1, min(int(limite or 15), 30))
+    dias_n = max(1, min(int(dias or 30), 365))
+    corte = date.today() - timedelta(days=dias_n)
+
+    conds = []
+    uf = (estado or "").strip().upper() or None
+    if uf:
+        conds.append((EntradaDiario.state == uf) | EntradaDiario.state.is_(None))
+    if (caderno or "").strip():
+        cad = proposta_service._resolver_caderno(caderno)
+        conds.append(EntradaDiario.caderno == cad)
+
+    todas = list(
+        sessao.scalars(
+            select(EntradaDiario)
+            .where(*conds)
+            .order_by(EntradaDiario.created_at.desc(), EntradaDiario.id.desc())
+        )
+    )
+
+    termo = proposta_service._normal(busca) if (busca or "").strip() else ""
+    filtradas = []
+    for e in todas:
+        if e.data_referencia and e.data_referencia < corte and not termo:
+            continue
+        if termo:
+            bloco = proposta_service._normal(
+                f"{e.titulo or ''} {e.conteudo or ''} {e.detalhes_json or ''}"
+            )
+            if termo not in bloco:
+                continue
+        filtradas.append(e)
+
+    itens = []
+    for e in filtradas[:limite]:
+        texto = (e.conteudo or "").strip()
+        if len(texto) > 400:
+            texto = texto[:397].rstrip() + "…"
+        itens.append(
+            {
+                "id": e.id,
+                "caderno": e.caderno.value,
+                "data": e.data_referencia.isoformat() if e.data_referencia else None,
+                "titulo": e.titulo,
+                "conteudo": texto,
+                "prioritario": bool(e.prioritario),
+                "concluido": bool(e.concluido),
+                "estado": e.state,
+            }
+        )
+
+    nomes = ", ".join(
+        f"#{i['id']} {i['titulo'] or i['conteudo'][:40]}" for i in itens[:6]
+    )
+    frase = (
+        f"Encontrada(s) {len(filtradas)} entrada(s) no Diário"
+        + (f": {nomes}." if itens else ".")
+    )
+    return {
+        "total_encontradas": len(filtradas),
+        "mostrando": len(itens),
+        "frase": frase,
+        "entradas": itens,
+    }
+
+
+def preparar_criar_diario(
+    sessao: Session,
+    *,
+    caderno: str = "anotacoes",
+    conteudo: str = "",
+    titulo: str = "",
+    data_referencia: str = "",
+    prioritario: bool = False,
+    estado: str | None = None,
+) -> dict:
+    """Prepara (não executa) a criação de uma entrada no Diário."""
+    return proposta_service.preparar_criar_diario(
+        sessao,
+        caderno=caderno,
+        conteudo=conteudo,
+        titulo=titulo or None,
+        data_referencia=data_referencia or None,
+        prioritario=prioritario,
+        estado=estado,
+    )
+
+
+def preparar_editar_diario(
+    sessao: Session,
+    *,
+    entrada: str = "",
+    titulo: str | None = None,
+    conteudo: str | None = None,
+    data_referencia: str | None = None,
+    prioritario: bool | None = None,
+    concluido: bool | None = None,
+    estado: str | None = None,
+) -> dict:
+    """Prepara (não executa) a edição de uma entrada existente no Diário."""
+    return proposta_service.preparar_editar_diario(
+        sessao,
+        entrada=entrada,
+        titulo=titulo,
+        conteudo=conteudo,
+        data_referencia=data_referencia,
+        prioritario=prioritario,
+        concluido=concluido,
+        estado=estado,
+    )
+
+
+def preparar_excluir_diario(
+    sessao: Session, *, entrada: str = "", estado: str | None = None
+) -> dict:
+    """Prepara (não executa) a exclusão de uma entrada do Diário."""
+    return proposta_service.preparar_excluir_diario(
+        sessao, entrada=entrada, estado=estado
+    )
+
+
+# Ligação nome -> função. Leitura + propostas com aprovação humana obrigatória.
 FERRAMENTAS: dict[str, Callable[..., object]] = {
     "resumo_demandas": resumo_demandas,
     "listar_colunas": listar_colunas,
     "buscar_demandas": buscar_demandas,
     "panorama_operacao": panorama_operacao,
     "agenda_da_semana": agenda_da_semana,
+    "buscar_diario": buscar_diario,
     "preparar_mover_card": preparar_mover_card,
+    "preparar_criar_diario": preparar_criar_diario,
+    "preparar_editar_diario": preparar_editar_diario,
+    "preparar_excluir_diario": preparar_excluir_diario,
 }
 
 # Descrição das ferramentas para o modelo (function-calling).
@@ -624,6 +761,112 @@ DECLARACOES: list[dict] = [
                 },
             },
             "required": ["card", "coluna"],
+        },
+    },
+    {
+        "name": "buscar_diario",
+        "description": (
+            "Consulta entradas do Diário operacional (Anotações do dia, Pauta de "
+            "reunião, Importante / Lembretes e Painel Geral) por texto, caderno ou "
+            "período. Use quando o usuário perguntar sobre anotações, notas, pautas "
+            "ou lembretes registrados no Diário."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "busca": {
+                    "type": "string",
+                    "description": "Texto a procurar no título ou conteúdo das entradas do Diário.",
+                },
+                "caderno": {
+                    "type": "string",
+                    "enum": ["anotacoes", "pauta", "lembretes", "painel_geral"],
+                    "description": "Filtrar por caderno específico do Diário.",
+                },
+                "dias": {
+                    "type": "integer",
+                    "description": "Janela em dias (padrão 30).",
+                },
+                "limite": {
+                    "type": "integer",
+                    "description": "Máximo de entradas a devolver (até 30).",
+                },
+            },
+        },
+    },
+    {
+        "name": "preparar_criar_diario",
+        "description": (
+            "Prepara uma nova entrada no Diário (anotação do dia, pauta de reunião "
+            "ou lembrete). NÃO grava sozinha: cria uma proposta para o usuário "
+            "aprovar com um clique. Repita a 'frase' devolvida."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "caderno": {
+                    "type": "string",
+                    "enum": ["anotacoes", "pauta", "lembretes"],
+                    "description": "Caderno destino no Diário.",
+                },
+                "titulo": {
+                    "type": "string",
+                    "description": "Título opcional da anotação ou assunto da pauta.",
+                },
+                "conteudo": {
+                    "type": "string",
+                    "description": "Texto completo da anotação ou lembrete.",
+                },
+                "data_referencia": {
+                    "type": "string",
+                    "description": "Data opcional (dd/mm/aaaa ou aaaa-mm-dd).",
+                },
+                "prioritario": {
+                    "type": "boolean",
+                    "description": "Marcar lembrete como prioritário.",
+                },
+            },
+            "required": ["conteudo"],
+        },
+    },
+    {
+        "name": "preparar_editar_diario",
+        "description": (
+            "Prepara edição de uma entrada existente do Diário (alterar título, "
+            "conteúdo, data ou marcar lembrete como concluído). NÃO altera sozinha: "
+            "cria proposta para aprovação do usuário."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "entrada": {
+                    "type": "string",
+                    "description": "ID ou título/trecho da entrada existente no Diário.",
+                },
+                "titulo": {"type": "string"},
+                "conteudo": {"type": "string"},
+                "data_referencia": {"type": "string"},
+                "prioritario": {"type": "boolean"},
+                "concluido": {"type": "boolean"},
+            },
+            "required": ["entrada"],
+        },
+    },
+    {
+        "name": "preparar_excluir_diario",
+        "description": (
+            "Prepara exclusão de uma entrada do Diário. NÃO exclui sozinha: cria "
+            "proposta para o usuário aprovar."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "entrada": {
+                    "type": "string",
+                    "description": "ID ou título/trecho da entrada a excluir.",
+                },
+            },
+            "required": ["entrada"],
         },
     },
 ]

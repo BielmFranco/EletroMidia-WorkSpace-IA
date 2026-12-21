@@ -49,7 +49,11 @@ def test_ferramentas_so_leem_ou_preparam() -> None:
         "buscar_demandas",
         "panorama_operacao",
         "agenda_da_semana",
+        "buscar_diario",
         "preparar_mover_card",
+        "preparar_criar_diario",
+        "preparar_editar_diario",
+        "preparar_excluir_diario",
     }
     assert not any(n.startswith(("executar", "aprovar", "mover")) for n in ferramentas.FERRAMENTAS)
 

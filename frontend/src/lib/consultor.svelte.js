@@ -15,9 +15,9 @@ export const chat = $state({
   texto: "", // o rascunho também sobrevive à troca de aba
 });
 
-/** A proposta que a ferramenta de preparo devolveu nesta resposta, se houve. */
+/** A proposta que uma ferramenta de preparo devolveu nesta resposta, se houve. */
 function propostaDe(ferramentas) {
-  const achada = ferramentas?.find((f) => f.nome === "preparar_mover_card")?.resultado?.proposta;
+  const achada = ferramentas?.find((f) => f.resultado?.proposta)?.resultado?.proposta;
   return achada ? { ...achada, estado: "pendente", aviso: "" } : null;
 }
 
