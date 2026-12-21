@@ -222,4 +222,35 @@ describe("aba Diário", () => {
       }),
     );
   });
+
+  it("anotação longa começa compacta na lista e expande/recolhe sob demanda", async () => {
+    entradasPorCaderno.anotacoes = [
+      {
+        ...ENTRADA_ANOTACAO,
+        id: 99,
+        titulo: "Demanda Atlas - PE",
+        conteudo: "Linha 1 da relação.\n\n1. AURORA TREND\nTorre A: 4/5 telas.\n\n2. GRAN PARC PREMIUM\nNecessário realizar vistoria.",
+      },
+    ];
+    render(Diario);
+    await esperar();
+
+    await fireEvent.click(screen.getByRole("button", { name: /Abrir Anotações do dia/ }));
+    await esperar();
+
+    const btnExpandir = screen.getByRole("button", { name: "Ver completa" });
+    expect(btnExpandir).toHaveAttribute("aria-expanded", "false");
+    expect(document.querySelector(".entrada-texto.compacta")).not.toBeNull();
+
+    await fireEvent.click(btnExpandir);
+    await esperar();
+
+    const btnRecolher = screen.getByRole("button", { name: "Recolher" });
+    expect(btnRecolher).toHaveAttribute("aria-expanded", "true");
+    expect(document.querySelector(".entrada-texto.compacta")).toBeNull();
+
+    await fireEvent.click(btnRecolher);
+    await esperar();
+    expect(document.querySelector(".entrada-texto.compacta")).not.toBeNull();
+  });
 });

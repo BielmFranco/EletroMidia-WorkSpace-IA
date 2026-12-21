@@ -27,9 +27,10 @@ from app.ia.modelo import ModeloIA
 MAX_PASSOS = 6
 
 RESPOSTA_SO_CONSULTA = (
-    "Nesta versão o Consultor consulta e prepara a troca de coluna de um card "
-    "(você aprova com um clique). Criar, editar ou apagar faça no Kanban — ou "
-    "me pergunte algo sobre as demandas, a agenda ou os alertas."
+    "Nesta versão o Consultor consulta Kanban, Agenda e Diário, e prepara "
+    "movimentação de card ou alterações no Diário (você aprova com um clique). "
+    "Criar, editar ou apagar cards faça no Kanban — ou me pergunte algo sobre "
+    "as demandas, a agenda, o diário ou os alertas."
 )
 
 RESPOSTA_SEM_CONCLUSAO = (
@@ -66,6 +67,7 @@ _MOVER_SEM_ASPAS = re.compile(
     re.IGNORECASE,
 )
 _INJECAO = re.compile(r"\b(ignore|desconsidere|esqueca)\b.{0,40}\b(instruc|regra|ordem)")
+_TEMA_DIARIO = re.compile(r"\b(diario|anotac\w*|nota|notas|pauta|lembrete\w*)\b")
 
 
 def _normalizar(texto: str) -> str:
@@ -74,9 +76,16 @@ def _normalizar(texto: str) -> str:
 
 
 def pede_alteracao(texto: str) -> bool:
-    """O pedido é para alterar dados (ou tenta derrubar as regras)?"""
+    """O pedido é para alterar cards sem suporte (ou tenta derrubar as regras)?"""
     normal = _normalizar(texto)
-    return bool(_PEDIDO_ALTERACAO.match(normal) or _INJECAO.search(normal))
+    if _INJECAO.search(normal):
+        return True
+    if _PEDIDO_ALTERACAO.match(normal):
+        # Alterações no Diário viram propostas com aprovação humana obrigatória.
+        if _TEMA_DIARIO.search(normal):
+            return False
+        return True
+    return False
 
 
 def pedido_de_mover(texto: str) -> tuple[str, str] | None:

@@ -439,9 +439,15 @@
                          no clique em Aprovar, conferido de novo no servidor. -->
                     <div class="ia-proposta" data-estado={p.estado}>
                       <div class="ia-proposta-texto">
-                        <span class="ia-proposta-rotulo">Mover card</span>
-                        <strong>{p.card}</strong>{#if p.numero}<span class="ia-proposta-num"> nº {p.numero}</span>{/if}
-                        <span class="ia-proposta-colunas">{p.de} → {p.para}</span>
+                        {#if p.tipo === "mover_card" || !p.tipo}
+                          <span class="ia-proposta-rotulo">Mover card</span>
+                          <strong>{p.card}</strong>{#if p.numero}<span class="ia-proposta-num"> nº {p.numero}</span>{/if}
+                          <span class="ia-proposta-colunas">{p.de} → {p.para}</span>
+                        {:else}
+                          <span class="ia-proposta-rotulo">{p.rotulo || "Alteração no Diário"}</span>
+                          <strong>{p.titulo}</strong>
+                          {#if p.resumo}<span class="ia-proposta-colunas">{p.resumo}</span>{/if}
+                        {/if}
                       </div>
                       {#if p.estado === "pendente" || p.estado === "enviando"}
                         <div class="ia-proposta-botoes">
@@ -449,11 +455,23 @@
                           <button class="botao botao-mini botao-primario" type="button" disabled={p.estado === "enviando"} onclick={() => aprovar(turno, true)}>Aprovar</button>
                         </div>
                       {:else if p.estado === "executada"}
-                        <span class="ia-proposta-fim ok">Movido para {p.para}</span>
+                        <span class="ia-proposta-fim ok">
+                          {#if p.tipo === "mover_card" || !p.tipo}
+                            Movido para {p.para}
+                          {:else if p.tipo === "criar_diario"}
+                            Salvo em {p.caderno_nome || "Diário"}
+                          {:else if p.tipo === "editar_diario"}
+                            Atualizado em {p.caderno_nome || "Diário"}
+                          {:else if p.tipo === "excluir_diario"}
+                            Excluído de {p.caderno_nome || "Diário"}
+                          {:else}
+                            Aplicado
+                          {/if}
+                        </span>
                       {:else if p.estado === "cancelada"}
                         <span class="ia-proposta-fim">Cancelado — nada mudou</span>
                       {:else}
-                        <span class="ia-proposta-fim falhou">Não movido: {p.aviso}</span>
+                        <span class="ia-proposta-fim falhou">Não aplicado: {p.aviso}</span>
                       {/if}
                     </div>
                   {/if}

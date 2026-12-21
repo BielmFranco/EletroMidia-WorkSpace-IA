@@ -12,6 +12,37 @@
     aoExcluir,
     aoAlternarConcluido,
   } = $props();
+
+  let expandidas = $state(new Set());
+
+  function ehLonga(item) {
+    const texto = (item.conteudo ?? "").trim();
+    if (texto.length > 160 || texto.includes("\n")) return true;
+    if (item.detalhes && (item.detalhes.topicos || item.detalhes.decisoes || item.detalhes.pendencias)) {
+      return true;
+    }
+    return false;
+  }
+
+  function resumoCompacto(texto) {
+    return String(texto ?? "").replace(/\s+/g, " ").trim();
+  }
+
+  function resumoPauta(detalhes) {
+    if (!detalhes) return "";
+    const partes = [];
+    if (detalhes.topicos) partes.push(`Tópicos: ${resumoCompacto(detalhes.topicos)}`);
+    if (detalhes.decisoes) partes.push(`Decisões: ${resumoCompacto(detalhes.decisoes)}`);
+    if (detalhes.pendencias) partes.push(`Pendências: ${resumoCompacto(detalhes.pendencias)}`);
+    return partes.join(" · ");
+  }
+
+  function alternarExpandida(id) {
+    const proximo = new Set(expandidas);
+    if (proximo.has(id)) proximo.delete(id);
+    else proximo.add(id);
+    expandidas = proximo;
+  }
 </script>
 
 <section class="historico" aria-label="Entradas de {cadernoInfo.titulo}">
@@ -40,10 +71,14 @@
   {:else}
     <ul class="lista-entradas">
       {#each entradas as item (item.id)}
+        {@const longa = ehLonga(item)}
+        {@const aberta = expandidas.has(item.id)}
         <li
           class="entrada"
           class:concluida={item.concluido}
           class:prioritaria={item.prioritario && !item.concluido}
+          class:expandivel={longa}
+          class:aberta={aberta}
         >
           <div class="entrada-topo">
             <div class="entrada-meta">
@@ -69,6 +104,16 @@
               {/if}
             </div>
             <div class="entrada-botoes">
+              {#if longa}
+                <button
+                  class="botao botao-discreto botao-mini"
+                  type="button"
+                  aria-expanded={aberta}
+                  onclick={() => alternarExpandida(item.id)}
+                >
+                  {aberta ? "Recolher" : "Ver completa"}
+                </button>
+              {/if}
               {#if item.caderno !== "painel_geral"}
                 <button class="botao botao-discreto botao-mini" type="button" onclick={() => aoEditar?.(item)}>
                   Editar
@@ -81,24 +126,44 @@
           </div>
 
           {#if item.conteudo}
-            <p class="entrada-texto">{item.conteudo}</p>
+            {#if longa && !aberta}
+              <button
+                type="button"
+                class="entrada-texto compacta"
+                onclick={() => alternarExpandida(item.id)}
+              >
+                {resumoCompacto(item.conteudo)}
+              </button>
+            {:else}
+              <p class="entrada-texto">{item.conteudo}</p>
+            {/if}
           {/if}
 
           {#if item.detalhes}
-            <dl class="pauta-blocos">
-              {#if item.detalhes.topicos}
-                <dt>Tópicos</dt>
-                <dd>{item.detalhes.topicos}</dd>
-              {/if}
-              {#if item.detalhes.decisoes}
-                <dt>Decisões</dt>
-                <dd>{item.detalhes.decisoes}</dd>
-              {/if}
-              {#if item.detalhes.pendencias}
-                <dt>Pendências</dt>
-                <dd>{item.detalhes.pendencias}</dd>
-              {/if}
-            </dl>
+            {#if !aberta}
+              <button
+                type="button"
+                class="entrada-texto compacta"
+                onclick={() => alternarExpandida(item.id)}
+              >
+                {resumoPauta(item.detalhes)}
+              </button>
+            {:else}
+              <dl class="pauta-blocos">
+                {#if item.detalhes.topicos}
+                  <dt>Tópicos</dt>
+                  <dd>{item.detalhes.topicos}</dd>
+                {/if}
+                {#if item.detalhes.decisoes}
+                  <dt>Decisões</dt>
+                  <dd>{item.detalhes.decisoes}</dd>
+                {/if}
+                {#if item.detalhes.pendencias}
+                  <dt>Pendências</dt>
+                  <dd>{item.detalhes.pendencias}</dd>
+                {/if}
+              </dl>
+            {/if}
           {/if}
 
           {#if item.resposta_ia}
@@ -118,7 +183,18 @@
           {/if}
 
           {#if item.created_at}
-            <span class="entrada-hora">Registrado em {dataLegivel(item.created_at)}</span>
+            <div class="entrada-rodape">
+              <span class="entrada-hora">Registrado em {dataLegivel(item.created_at)}</span>
+              {#if longa && !aberta}
+                <button
+                  class="link-ler-mais"
+                  type="button"
+                  onclick={() => alternarExpandida(item.id)}
+                >
+                  Ler anotação completa
+                </button>
+              {/if}
+            </div>
           {/if}
         </li>
       {/each}
@@ -218,6 +294,11 @@
     border: 1px solid var(--border);
     border-radius: 12px;
     background: var(--fundo-cartao);
+    transition: border-color 0.14s ease;
+  }
+
+  .entrada.expandivel:not(.aberta):hover {
+    border-color: var(--border-forte);
   }
 
   .entrada.prioritaria {
@@ -245,6 +326,7 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+    min-width: 0;
   }
 
   .tag-data,
@@ -270,6 +352,7 @@
   .entrada-botoes {
     display: flex;
     gap: 6px;
+    flex-wrap: wrap;
   }
 
   .entrada-texto {
@@ -277,6 +360,24 @@
     font-size: 14px;
     line-height: 1.65;
     white-space: pre-wrap;
+  }
+
+  /* Mantém cards com texto longo na mesma altura compacta dos demais na lista */
+  .entrada-texto.compacta {
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    text-align: left;
+    font-family: var(--fonte);
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    color: var(--text-2);
+    cursor: pointer;
   }
 
   .pauta-blocos {
@@ -354,13 +455,37 @@
     color: var(--amber);
   }
 
+  .entrada-rodape {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
   .entrada-hora {
     font-size: var(--t-xs);
     color: var(--text-3);
   }
 
+  .link-ler-mais {
+    border: none;
+    background: transparent;
+    padding: 0;
+    font-family: var(--fonte);
+    font-size: var(--t-xs);
+    font-weight: 600;
+    color: var(--brand-ink);
+    cursor: pointer;
+  }
+
+  .link-ler-mais:hover {
+    text-decoration: underline;
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .btn-escrever-primeira {
+    .btn-escrever-primeira,
+    .entrada {
       transition: none;
     }
 
