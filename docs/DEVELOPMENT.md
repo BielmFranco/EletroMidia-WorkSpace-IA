@@ -169,11 +169,20 @@ Leitura:
 - **Gemma 4** pede "mais contexto" em vez de consultar, diz que a OTIS tem 0
   obras e às vezes escreve a chamada de ferramenta como texto. **Granite 4.2**
   confunde total com em aberto e é o mais lento. Os dois ficam de fora.
-- Proposta: levar **2B e 4B** no pacote. `escolher_modelo` já pega o maior
-  que cabe na memória livre: o 4B onde houver folga (PC corporativo, 32 GB), o
-  2B num PC de 8 GB cheio. Antes disso, subir `FOLGA_MEMORIA` (o 4B usou
-  1,5 GB além do arquivo; a folga hoje é 0,9 GB) e corrigir a instrução do
-  Diário. **Falta medir no PC corporativo** — os tempos acima são do i5.
+- Proposta aplicada: levar **2B e 4B** no pacote (`escolher_modelo` pega o maior
+  que cabe na memória livre), `FOLGA_MEMORIA` ajustada para **2,4 GB** e
+  instrução de sistema corrigida para o 4B chamar `preparar_mover_card` e
+  `preparar_*_diario` sem recusar.
+
+**Medição no PC corporativo (22/12/2026 — AMD Ryzen 7 PRO 250, 31,2 GB RAM, praça PE, banco real):**
+
+| Modelo (Q4_K_M) | Arquivo | Acertos | Mediana | Pior | Carga | Pico de memória |
+|---|---|---:|---:|---:|---:|---:|
+| Qwen3.5-4B | 2,7 GB | **18/20** | **8,9 s** | 35,2 s | 22,1 s | 4,97 GB |
+| Qwen3.5-2B | 1,3 GB | 13/20 | 4,0 s | 13,1 s | 13,7 s | 2,22 GB |
+
+No Ryzen 7 o 4B responde em ~9 s de mediana (3× mais rápido que no i5 de casa)
+e acertou tanto mover card quanto anotar no Diário após o ajuste de instrução.
 
 ### Rodar a bancada em outra máquina (PC corporativo)
 
