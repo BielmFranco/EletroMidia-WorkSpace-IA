@@ -542,6 +542,31 @@ def _tokens_busca_diario(termo_norm: str) -> list[str]:
     return bons or [t for t in brutos if t not in _RUIDO_DIARIO]
 
 
+def _conteudo_completo_diario(e) -> tuple[str, dict | None]:
+    """Combina `detalhes_json` (pauta: tópicos/decisões/pendências) e `conteudo`."""
+    import json
+
+    detalhes = None
+    partes: list[str] = []
+    if e.detalhes_json:
+        try:
+            bruto = json.loads(e.detalhes_json)
+            if isinstance(bruto, dict):
+                detalhes = {k: v for k, v in bruto.items() if v}
+                for chave, rotulo in (
+                    ("topicos", "Tópicos"),
+                    ("decisoes", "Decisões"),
+                    ("pendencias", "Pendências"),
+                ):
+                    if detalhes.get(chave):
+                        partes.append(f"{rotulo}: {str(detalhes[chave]).strip()}")
+        except ValueError:
+            detalhes = None
+    if (e.conteudo or "").strip():
+        partes.append(e.conteudo.strip())
+    return "\n".join(partes), (detalhes or None)
+
+
 def buscar_diario(
     sessao: Session,
     *,
@@ -575,6 +600,8 @@ def buscar_diario(
     )
 
     termo = proposta_service._normal(busca) if (busca or "").strip() else ""
+    id_match = re.search(r"#(\d+)", busca or "")
+    id_pedido = int(id_match.group(1)) if id_match else (int(busca.strip()) if (busca or "").strip().isdigit() else None)
 
     def _bloco_entrada(e) -> str:
         data_txt = ""
@@ -583,18 +610,21 @@ def buscar_diario(
                 f"{e.data_referencia.day:02d}/{e.data_referencia.month:02d} "
                 f"{e.data_referencia.day:02d}/{e.data_referencia.month:02d}/{e.data_referencia.year}"
             )
+        texto_full, _ = _conteudo_completo_diario(e)
         return proposta_service._normal(
-            f"{data_txt} {e.state or ''} {e.titulo or ''} {e.conteudo or ''} {e.detalhes_json or ''}"
+            f"#{e.id} {data_txt} {e.state or ''} {e.titulo or ''} {texto_full}"
         )
 
     filtradas = []
     termo_recorte = termo
-    if not termo:
+    if id_pedido is not None:
+        filtradas = [e for e in todas if e.id == id_pedido]
+    if not filtradas and not termo:
         for e in todas:
             if e.data_referencia and e.data_referencia < corte:
                 continue
             filtradas.append(e)
-    else:
+    elif not filtradas and termo:
         blocos = [(e, _bloco_entrada(e)) for e in todas]
         # 1ª tentativa: substring exata normalizada.
         filtradas = [e for e, bloco in blocos if termo in bloco]
@@ -617,19 +647,21 @@ def buscar_diario(
     limite_texto = 2500 if len(filtradas) == 1 else 500
     itens = []
     for e in filtradas[:limite]:
-        texto = _trecho_relevante(e.conteudo or "", termo_recorte, limite=limite_texto)
-        itens.append(
-            {
-                "id": e.id,
-                "caderno": e.caderno.value,
-                "data": e.data_referencia.isoformat() if e.data_referencia else None,
-                "titulo": e.titulo,
-                "conteudo": texto,
-                "prioritario": bool(e.prioritario),
-                "concluido": bool(e.concluido),
-                "estado": e.state,
-            }
-        )
+        texto_full, detalhes = _conteudo_completo_diario(e)
+        texto = _trecho_relevante(texto_full, termo_recorte, limite=limite_texto)
+        item = {
+            "id": e.id,
+            "caderno": e.caderno.value,
+            "data": e.data_referencia.isoformat() if e.data_referencia else None,
+            "titulo": e.titulo,
+            "conteudo": texto,
+            "prioritario": bool(e.prioritario),
+            "concluido": bool(e.concluido),
+            "estado": e.state,
+        }
+        if detalhes:
+            item["detalhes"] = detalhes
+        itens.append(item)
 
     nomes = ", ".join(
         f"#{i['id']} {i['titulo'] or i['conteudo'][:40]}" for i in itens[:6]
