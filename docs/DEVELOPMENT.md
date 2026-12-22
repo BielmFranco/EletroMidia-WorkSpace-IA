@@ -144,6 +144,102 @@ O que a bancada mudou no código: o panorama passou a mandar `frases` prontas
 devolver `total_encontradas` (a contagem saía igual ao tamanho da página) e o
 pedido de alteração é recusado antes do modelo.
 
+### Bancada de 22/12/2026: candidatos a substituir o 2B
+
+Cinco modelos de até ~5 GB, as mesmas 20 perguntas (agora com Diário e
+proposta de mudança de card), praça PE, no PC de casa (i5-8250U, **8 GB de
+RAM**, só processador). "Acertos" exige a ferramenta certa **e** a resposta
+batendo com o banco.
+
+| Modelo (Q4_K_M) | Arquivo | Acertos | Mediana | Pior | Pico de memória |
+|---|---|---|---|---|---|
+| Qwen3.5-4B | 2,7 GB | **19/20** | 29,5 s | 85 s | 4,3 GB |
+| Qwen3.5-2B (atual) | 1,3 GB | 18/20 | 13,2 s | 31 s | 2,2 GB |
+| Gemma 4 E4B | 5,0 GB | 14/20 | 20,3 s | 69 s | 4,6 GB |
+| Gemma 4 E2B | 3,1 GB | 14/20 | 9,2 s | 19 s | 2,9 GB |
+| Granite 4.2 3B | 2,2 GB | 14/20 | 35,5 s | 110 s | 4,4 GB |
+
+Leitura:
+
+- **Qwen3.5-4B** é o único que cita a crítica pelo nome e acha a nota do
+  Diário. Errou só "Anote no diário…": recusou, porque a instrução manda
+  recusar pedidos de criar — conflita com as propostas do Diário.
+- **Qwen3.5-2B** segue bom e rápido; erra as duas perguntas que pedem nome
+  (crítica sem instalador, nota do Diário).
+- **Gemma 4** pede "mais contexto" em vez de consultar, diz que a OTIS tem 0
+  obras e às vezes escreve a chamada de ferramenta como texto. **Granite 4.2**
+  confunde total com em aberto e é o mais lento. Os dois ficam de fora.
+- Proposta: levar **2B e 4B** no pacote. `escolher_modelo` já pega o maior
+  que cabe na memória livre: o 4B onde houver folga (PC corporativo, 32 GB), o
+  2B num PC de 8 GB cheio. Antes disso, subir `FOLGA_MEMORIA` (o 4B usou
+  1,5 GB além do arquivo; a folga hoje é 0,9 GB) e corrigir a instrução do
+  Diário. **Falta medir no PC corporativo** — os tempos acima são do i5.
+
+### Rodar a bancada em outra máquina (PC corporativo)
+
+O script `tools/bancada_consultor.py` roda as 20 perguntas no laço real do
+Consultor, para cada modelo, e grava acerto, tempo e pico de memória. O
+gabarito **não é fixo**: cada pergunta é montada a partir do banco da própria
+máquina (quantas em aberto, qual obra tem o número X…), então vale para
+qualquer banco.
+
+O banco real **não é tocado**: o script o abre só para leitura e copia pela
+API de backup do SQLite para uma pasta temporária nova (`%TEMP%\aidm-bancada-*`).
+As entradas de teste do Diário e as propostas ficam só na cópia.
+
+**Precisa ter:** o app instalado e aberto ao menos uma vez (para existir o
+banco), o pacote `ia-local` já copiado, Python 3.12 64-bit, Git (ou o zip do
+repositório baixado do GitHub) e ~15 GB livres.
+
+1. Código e ambiente (PowerShell):
+
+   ```powershell
+   git clone https://github.com/BielmFranco/Kanban-IA.git
+   cd Kanban-IA
+   py -3.12 -m venv .venv
+   .venv\Scripts\python -m pip install -r requirements.txt
+   ```
+
+2. Pasta da bancada, fora do app — **não** ponha modelos extras em
+   `%LOCALAPPDATA%\AI-Demand-Manager\ia-local\modelos`: com mais de um lá, o
+   app passa a escolher sozinho o maior.
+
+   ```powershell
+   New-Item -ItemType Directory -Force C:\bancada\modelos
+   Copy-Item -Recurse "$env:LOCALAPPDATA\AI-Demand-Manager\ia-local\llama" C:\bancada\llama
+   Copy-Item "$env:LOCALAPPDATA\AI-Demand-Manager\ia-local\modelos\Qwen3.5-2B-Q4_K_M.gguf" C:\bancada\modelos\
+   ```
+
+3. Modelos candidatos (Hugging Face, repositórios oficiais). O essencial é o
+   Qwen3.5-4B; os outros só se quiser repetir a comparação inteira.
+
+   ```powershell
+   cd C:\bancada\modelos
+   curl.exe -L -o Qwen3.5-4B-Q4_K_M.gguf https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
+   curl.exe -L -o granite-4.2-3b-Q4_K_M.gguf https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/main/granite-4.2-3b-Q4_K_M.gguf
+   curl.exe -L -o gemma-4-E2B-it-Q4_K_M.gguf https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf
+   curl.exe -L -o gemma-4-E4B-it-Q4_K_M.gguf https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_K_M.gguf
+   ```
+
+   Tamanhos: 2,7 · 2,2 · 3,1 · 5,0 GB.
+
+4. Feche o Eletromidia Workspace (o app também sobe um `llama-server` e
+   disputaria memória) e deixe aberto o que você usa no dia a dia — a
+   medida vale mais com a máquina no estado normal. Na pasta do repositório:
+
+   ```powershell
+   .venv\Scripts\python -X utf8 tools\bancada_consultor.py --pasta C:\bancada Qwen3.5-2B-Q4_K_M.gguf Qwen3.5-4B-Q4_K_M.gguf
+   ```
+
+   Acrescente os outros `.gguf` na mesma linha para compará-los também. Use
+   `--praca RS` para outra praça (o padrão é a que tem mais demandas). Cada
+   modelo leva de 5 a 15 minutos.
+
+5. No fim, o script imprime a tabela. Ela, com os detalhes por pergunta, fica
+   em `C:\bancada\resultados\`. Os `.json` têm nomes de obras do banco: use
+   para conferir, mas não publique. Para rever a tabela depois:
+   `tools\bancada_consultor.py --pasta C:\bancada --repontuar`.
+
 ## Pendências conhecidas
 
 - `StarletteDeprecationWarning: Using httpx with starlette.testclient is
