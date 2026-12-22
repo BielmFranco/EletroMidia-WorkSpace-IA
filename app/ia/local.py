@@ -48,8 +48,10 @@ ESPERA_SUBIR = 180
 # Uma resposta. Modelo pequeno no processador leva segundos, não minutos;
 # passar disso é travamento.
 ESPERA_RESPOSTA = 240
-# Folga além do tamanho do arquivo: cache de contexto e o próprio servidor.
-FOLGA_MEMORIA = 900 * 1024 * 1024
+# Folga além do tamanho do arquivo: cache de contexto (8k) e o próprio servidor.
+# Medição real do Qwen3.5-4B (2,7 GB) chegou a 4,97 GB de pico (~2,2 GB acima
+# do arquivo); 2,4 GB de folga evita escolher o 4B num PC de 8 GB apertado.
+FOLGA_MEMORIA = 2400 * 1024 * 1024
 
 
 def memoria_livre() -> int | None:
