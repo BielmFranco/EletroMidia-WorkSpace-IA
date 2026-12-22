@@ -66,6 +66,25 @@
     <path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4" />
   {:else if nome === "lua"}
     <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
+  {:else if nome === "alerta"}
+    <path d="M10.3 3.9L2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+    <path d="M12 9v4M12 17h.01" />
+  {:else if nome === "critica"}
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7.5v5.5M12 16.5h.01" />
+  {:else if nome === "pizza"}
+    <path d="M21 12A9 9 0 1 1 12 3" />
+    <path d="M12 3a9 9 0 0 1 9 9h-9z" />
+  {:else if nome === "atualizar"}
+    <path d="M20 11a8 8 0 0 0-14.3-4.9L4 8" />
+    <path d="M4 3v5h5" />
+    <path d="M4 13a8 8 0 0 0 14.3 4.9L20 16" />
+    <path d="M20 21v-5h-5" />
+  {:else if nome === "nova-conversa"}
+    <path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
+    <path d="M17.5 2.5a2.1 2.1 0 0 1 3 3L12 14l-4 1 1-4z" />
+  {:else if nome === "fechar"}
+    <path d="M6 6l12 12M18 6L6 18" />
   {:else if nome === "marca"}
     <rect x="2" y="4" width="5" height="16" rx="1.5" />
     <rect x="9.5" y="4" width="5" height="11" rx="1.5" />

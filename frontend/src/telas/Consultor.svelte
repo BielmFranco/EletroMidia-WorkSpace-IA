@@ -3,11 +3,14 @@
   // duas partes que não se misturam:
   //
   // 1. Panorama de hoje — calculado aqui, direto do banco (/painel). Funciona
-  //    sempre, com a IA ligada ou não, e nada dele sai da máquina.
-  // 2. Pergunte ao consultor — o chat. Responde com o motor configurado: o
+  //    sempre, com a IA ligada ou não, e nada dele sai da máquina. Fica numa
+  //    barra de atalhos no topo (ícone + número); o clique abre o panorama
+  //    inteiro por cima da conversa. Com a IA desligada ele é a tela.
+  // 2. A conversa — ocupa o resto, no desenho dos assistentes de chat:
+  //    saudação e compositor no centro enquanto está vazia, mensagens com o
+  //    compositor preso ao pé depois. Responde com o motor configurado: o
   //    modelo local (llama.cpp nesta máquina, nada sai daqui) ou o Gemini (pela
-  //    internet). A seção diz qual é, sempre. Desligada, diz isso em vez de
-  //    sumir com a tela inteira.
+  //    internet). O compositor diz qual é, sempre.
   //
   // O modelo consulta pelas mesmas funções que desenham o panorama, então a
   // resposta e o número na tela não divergem.
@@ -36,11 +39,32 @@
 
   // Só perguntas que as consultas do modelo conseguem responder.
   const SUGESTOES = [
-    "O que precisa de atenção hoje?",
-    "Quem está livre esta semana?",
-    "Quais obras estão sem data de instalação?",
-    "Quais críticas estão sem instalador?",
+    { texto: "O que precisa de atenção hoje?", icone: "alerta" },
+    { texto: "Quem está livre esta semana?", icone: "pessoa" },
+    { texto: "Quais obras estão sem data de instalação?", icone: "calendario-dia" },
+    { texto: "Quais críticas estão sem instalador?", icone: "critica" },
   ];
+
+  // --- Atalhos do panorama -------------------------------------------------------
+
+  // Qual atalho abriu o panorama (null = fechado). O atalho clicado ganha
+  // destaque dentro do painel, para o olho achar o número que pediu.
+  let painel = $state(null);
+
+  function alternar(qual) {
+    painel = painel === qual ? null : qual;
+  }
+
+  function teclaGlobal(evento) {
+    if (evento.key === "Escape" && painel) painel = null;
+  }
+
+  // Enter envia; Shift+Enter quebra a linha, como nos outros assistentes.
+  function teclaCampo(evento) {
+    if (evento.key !== "Enter" || evento.shiftKey || evento.isComposing) return;
+    evento.preventDefault();
+    if (!chat.ocupado && chat.texto.trim()) enviar();
+  }
 
   // --- Panorama ---------------------------------------------------------------
 
@@ -199,9 +223,10 @@
   verificar();
 </script>
 
-<section class="view consultor" bind:this={tela}>
-  <!-- 1. Panorama: local, sempre disponível. -->
-  <section class="parte" aria-labelledby="titulo-panorama">
+<svelte:window onkeydown={teclaGlobal} />
+
+{#snippet panorama(flutuante)}
+  <section class="panorama" class:flutuante id="painel-panorama" aria-labelledby="titulo-panorama">
     <header class="parte-topo">
       <div>
         <h2 id="titulo-panorama">Panorama de hoje</h2>
@@ -209,7 +234,13 @@
           {app.praca ? `Praça ${app.praca}` : "Todas as praças"} · Calculado nesta máquina, direto do banco{lidoEm ? ` · lido às ${lidoEm}` : ""}
         </p>
       </div>
-      <button class="botao botao-mini" type="button" onclick={carregarPainel}>Atualizar</button>
+      {#if flutuante}
+        <button class="icone-botao" type="button" onclick={() => (painel = null)} aria-label="Fechar o panorama" title="Fechar (Esc)">
+          <Icone nome="fechar" tamanho={16} />
+        </button>
+      {:else}
+        <button class="botao botao-mini" type="button" onclick={carregarPainel}>Atualizar</button>
+      {/if}
     </header>
 
     {#if erroPainel}<p class="erro">{erroPainel}</p>{/if}
@@ -221,7 +252,7 @@
       </p>
     {:else if visao}
       {#if visao.alertas.length}
-        <ul class="alertas">
+        <ul class="alertas" class:foco={painel === "alertas"}>
           {#each visao.alertas as alerta (alerta.texto)}
             <li class="alerta {alerta.nivel}">
               <i aria-hidden="true"></i>
@@ -237,13 +268,13 @@
       {/if}
 
       <div class="kpis">
-        <div class="kpi">
+        <div class="kpi" class:foco={painel === "abertas"}>
           <span class="kpi-rotulo">Em aberto</span>
           <strong class="kpi-valor">{visao.abertas}</strong>
           <span class="kpi-sub">{plural(visao.criadas_7d, "criada", "criadas")} em 7 dias</span>
         </div>
 
-        <div class="kpi">
+        <div class="kpi" class:foco={painel === "criticas"}>
           <span class="kpi-rotulo">Críticas em aberto</span>
           <strong class="kpi-valor" class:txt-risco={visao.criticas_abertas > 0}>
             {visao.criticas_abertas}
@@ -251,7 +282,7 @@
           <span class="kpi-sub">de {visao.abertas} em aberto</span>
         </div>
 
-        <div class="kpi">
+        <div class="kpi" class:foco={painel === "semana"}>
           <span class="kpi-rotulo">Instalações na semana</span>
           <strong class="kpi-valor">{visao.instalacoes_semana}</strong>
           <button class="kpi-link" type="button" onclick={() => verNaAgenda(isoHoje())}>
@@ -259,7 +290,7 @@
           </button>
         </div>
 
-        <div class="kpi destaque">
+        <div class="kpi destaque" class:foco={painel === "cobertura"}>
           <span class="kpi-rotulo">
             Cobertura da agenda
             <i
@@ -275,7 +306,7 @@
 
       {#if hoje}
         <!-- O dia de hoje numa linha: o que entrou, o que saiu e quem instala. -->
-        <div class="hoje">
+        <div class="hoje" class:foco={painel === "hoje"}>
           <span class="hoje-rotulo">Hoje</span>
           <span>{plural(hoje.criadas, "criada", "criadas")}</span>
           <span>{plural(hoje.concluidas, "concluída", "concluídas")}</span>
@@ -295,39 +326,116 @@
       {/if}
     {/if}
   </section>
+{/snippet}
 
-  <!-- 2. Conversa: com o motor configurado, dito na tela. -->
-  <section class="parte conversa" aria-labelledby="titulo-conversa">
-    <header class="parte-topo">
-      <div>
-        <h2 id="titulo-conversa">Pergunte ao consultor</h2>
-        <p class="sub">
-          {#if ligada && local}
-            Modelo local, nesta máquina — nada sai daqui. Só consulta, não altera nada.
-          {:else if ligada}
-            Gemini, pela internet. Só consulta — não altera nada.
-          {:else}
-            Desligado.
-          {/if}
-        </p>
-      </div>
-      {#if ligada}
-        {#if carregando}
-          <span class="selo-carregando">Carregando o modelo…</span>
-        {:else}
-          <span class="selo-online" class:selo-nuvem={!local}>
-            <i aria-hidden="true"></i>{local ? `Local · ${nomeModelo ?? "modelo"}` : "Gemini · internet"}
-          </span>
-        {/if}
-        {#if chat.turnos.length}
-          <button class="botao botao-mini botao-discreto" type="button" onclick={novaConversa} disabled={chat.ocupado}>
-            Nova conversa
-          </button>
-        {/if}
+{#snippet compositor()}
+  <form class="ia-entrada" onsubmit={(e) => { e.preventDefault(); enviar(); }}>
+    <textarea
+      rows="1"
+      bind:value={chat.texto}
+      onkeydown={teclaCampo}
+      placeholder="Pergunte sobre demandas, agenda, alertas ou o Diário…"
+      aria-label="Pergunta para o consultor"
+      autocomplete="off"
+    ></textarea>
+    <div class="ia-entrada-pe">
+      {#if carregando}
+        <span class="selo-motor selo-carregando">Carregando o modelo…</span>
+      {:else}
+        <span class="selo-motor" class:selo-nuvem={!local}>
+          <i aria-hidden="true"></i>{local ? `Local · ${nomeModelo ?? "modelo"}` : "Gemini · internet"}
+        </span>
       {/if}
-    </header>
+      <button
+        class="ia-enviar"
+        type="submit"
+        disabled={chat.ocupado || !chat.texto.trim()}
+        aria-label="Enviar"
+        title="Enviar (Enter)"
+      >
+        <Icone nome="enviar" tamanho={16} />
+      </button>
+    </div>
+  </form>
+  <p class="ia-aviso">
+    {#if local}
+      Modelo local, nesta máquina — nada sai daqui. Consulta o banco; mudanças só com a sua aprovação.
+    {:else}
+      Gemini, pela internet — os campos usados na pergunta vão para o Google. Mudanças só com a sua aprovação.
+    {/if}
+  </p>
+{/snippet}
 
-    {#if ligada === false}
+<section class="view consultor" class:vazia={ligada && chat.turnos.length === 0} bind:this={tela}>
+  <!-- Barra de atalhos: o panorama resumido em ícone + número. O clique abre
+       o panorama inteiro por cima da conversa; Esc ou o X fecham. Sem IA não
+       há conversa para cobrir: o panorama já é a tela, e a barra sai. -->
+  {#if ligada !== false}
+  <div class="barra">
+    <nav class="atalhos" aria-label="Panorama de hoje">
+      <button
+        class="atalho"
+        class:ativo={painel === "alertas"}
+        type="button"
+        aria-expanded={painel === "alertas"}
+        aria-controls="painel-panorama"
+        onclick={() => alternar("alertas")}
+        title="Alertas do panorama"
+      >
+        <span class="atalho-icone" class:risco={visao?.alertas.some((a) => a.nivel === "risco")} class:atencao={visao?.alertas.length && !visao?.alertas.some((a) => a.nivel === "risco")}>
+          <Icone nome="alerta" tamanho={15} />
+        </span>
+        <span class="atalho-rotulo">Alertas</span>
+        <strong>{visao ? visao.alertas.length : "–"}</strong>
+      </button>
+      <button class="atalho" class:ativo={painel === "abertas"} type="button" aria-expanded={painel === "abertas"} aria-controls="painel-panorama" onclick={() => alternar("abertas")} title="Demandas em aberto">
+        <span class="atalho-icone"><Icone nome="kanban" tamanho={15} /></span>
+        <span class="atalho-rotulo">Em aberto</span>
+        <strong>{visao ? visao.abertas : "–"}</strong>
+      </button>
+      <button class="atalho" class:ativo={painel === "criticas"} type="button" aria-expanded={painel === "criticas"} aria-controls="painel-panorama" onclick={() => alternar("criticas")} title="Críticas em aberto">
+        <span class="atalho-icone" class:risco={visao?.criticas_abertas > 0}><Icone nome="critica" tamanho={15} /></span>
+        <span class="atalho-rotulo">Críticas</span>
+        <strong>{visao ? visao.criticas_abertas : "–"}</strong>
+      </button>
+      <button class="atalho" class:ativo={painel === "semana"} type="button" aria-expanded={painel === "semana"} aria-controls="painel-panorama" onclick={() => alternar("semana")} title="Instalações na semana">
+        <span class="atalho-icone"><Icone nome="agenda" tamanho={15} /></span>
+        <span class="atalho-rotulo">Semana</span>
+        <strong>{visao ? visao.instalacoes_semana : "–"}</strong>
+      </button>
+      <button class="atalho" class:ativo={painel === "cobertura"} type="button" aria-expanded={painel === "cobertura"} aria-controls="painel-panorama" onclick={() => alternar("cobertura")} title="Cobertura da agenda">
+        <span class="atalho-icone"><Icone nome="pizza" tamanho={15} /></span>
+        <span class="atalho-rotulo">Cobertura</span>
+        <strong>{visao ? `${pct(visao.com_data, visao.total)}%` : "–"}</strong>
+      </button>
+      <button class="atalho" class:ativo={painel === "hoje"} type="button" aria-expanded={painel === "hoje"} aria-controls="painel-panorama" onclick={() => alternar("hoje")} title="O dia de hoje">
+        <span class="atalho-icone"><Icone nome="calendario-dia" tamanho={15} /></span>
+        <span class="atalho-rotulo">Hoje</span>
+        <strong>{hoje ? hoje.instalacoes.length : "–"}</strong>
+      </button>
+    </nav>
+
+    <div class="barra-acoes">
+      <button class="icone-botao" type="button" onclick={carregarPainel} aria-label="Atualizar o panorama" title={lidoEm ? `Atualizar · lido às ${lidoEm}` : "Atualizar"}>
+        <Icone nome="atualizar" tamanho={16} />
+      </button>
+      {#if ligada && chat.turnos.length}
+        <button class="icone-botao" type="button" onclick={novaConversa} disabled={chat.ocupado} aria-label="Nova conversa" title="Nova conversa">
+          <Icone nome="nova-conversa" tamanho={16} />
+        </button>
+      {/if}
+    </div>
+
+    {#if painel}
+      <div class="folha-panorama">{@render panorama(true)}</div>
+    {/if}
+  </div>
+  {/if}
+
+  {#if ligada === false}
+    <!-- Sem IA, o panorama é a tela, e um aviso curto diz por quê. -->
+    <div class="sem-ia">
+      {@render panorama(false)}
       <div class="desligado">
         <span class="cadeado"><Icone nome="cadeado" tamanho={16} /></span>
         <div>
@@ -342,18 +450,30 @@
           </p>
         </div>
       </div>
-    {:else if ligada}
+    </div>
+  {:else if ligada}
+    {#if chat.turnos.length === 0}
+      <!-- Conversa vazia: saudação, compositor e sugestões no centro. -->
+      <div class="inicio">
+        <span class="inicio-marca" aria-hidden="true"><Icone nome="marca" tamanho={18} /></span>
+        <h2 class="inicio-titulo">O que você quer saber da operação hoje?</h2>
+        <p class="inicio-sub">
+          {app.praca ? `Praça ${app.praca}` : "Todas as praças"} · lê as demandas, a agenda, os alertas e o Diário.
+          {#if local}Cada resposta leva alguns segundos — roda no processador desta máquina.{/if}
+        </p>
+        <div class="inicio-compositor">{@render compositor()}</div>
+        <div class="ia-sugestoes">
+          {#each SUGESTOES as sugestao (sugestao.texto)}
+            <button class="ia-sugestao" type="button" disabled={chat.ocupado} onclick={() => enviar(sugestao.texto)}>
+              <span class="ia-sugestao-icone"><Icone nome={sugestao.icone} tamanho={15} /></span>
+              <span>{sugestao.texto}</span>
+            </button>
+          {/each}
+        </div>
+        {#if chat.erro}<p class="erro">{chat.erro}</p>{/if}
+      </div>
+    {:else}
       <div class="ia">
-        {#if chat.turnos.length === 0}
-          <p class="ia-abertura">
-            Pergunte em português sobre as demandas, a agenda e os alertas. O
-            consultor lê o banco e responde; números em cartão vêm direto da
-            consulta, não do texto do modelo.{#if local}{" "}No modelo local, cada
-            resposta leva alguns segundos — ele roda no processador desta
-            máquina.{/if}
-          </p>
-        {/if}
-
         <div class="ia-mensagens">
           {#each chat.turnos as turno, i (i)}
             <!-- A sua pergunta num balão à direita, a resposta em texto
@@ -496,55 +616,166 @@
 
         {#if chat.erro}<p class="erro">{chat.erro}</p>{/if}
 
-        <!-- As sugestões ficam no fluxo, logo abaixo da abertura: presas ao
-             pé, elas cobriam o texto de cima. -->
-        {#if chat.turnos.length === 0}
-          <div class="ia-sugestoes">
-            {#each SUGESTOES as sugestao (sugestao)}
-              <button class="ia-sugestao" type="button" disabled={chat.ocupado} onclick={() => enviar(sugestao)}>
-                {sugestao}
-              </button>
-            {/each}
-          </div>
-        {/if}
-
         <!-- Compositor preso ao pé da tela: a conversa rola por trás dele. -->
-        <div class="ia-pe">
-          <form class="ia-entrada" onsubmit={(e) => { e.preventDefault(); enviar(); }}>
-            <input
-              type="text"
-              bind:value={chat.texto}
-              placeholder="Pergunte sobre demandas, agenda ou alertas…"
-              aria-label="Pergunta para o consultor"
-              autocomplete="off"
-            />
-            <button
-              class="ia-enviar"
-              type="submit"
-              disabled={chat.ocupado || !chat.texto.trim()}
-              aria-label="Enviar"
-              title="Enviar"
-            >
-              <Icone nome="enviar" tamanho={16} />
-            </button>
-          </form>
-        </div>
+        <div class="ia-pe">{@render compositor()}</div>
       </div>
     {/if}
-  </section>
+  {/if}
 </section>
 
 <style>
   .consultor {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    padding-top: 0;
     padding-bottom: 0;
   }
 
-  /* As duas partes têm o mesmo cabeçalho: título, de onde vêm os dados, e a
-     ação à direita. É o que diz, sem legenda, que uma é local e a outra não. */
-  .parte {
+  /* --- Barra de atalhos ------------------------------------------------------- */
+
+  /* Presa ao topo da área que rola. O degradê apaga a conversa que passa por
+     baixo, como o pé faz com o compositor. */
+  .barra {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 0 12px;
+    background: linear-gradient(
+      to top,
+      transparent,
+      color-mix(in srgb, var(--surface) calc(var(--alfa-painel) * 100%), transparent) 30%
+    );
+  }
+
+  .atalhos {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .atalho {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 12px 0 6px;
+    border: 1px solid var(--border-forte);
+    border-radius: var(--pill);
+    background: var(--fundo-cartao);
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--t-md);
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+
+  .atalho:hover {
+    color: var(--text);
+    background: var(--superficie-hover);
+  }
+
+  .atalho.ativo {
+    color: var(--text);
+    border-color: var(--brand-linha);
+    background: var(--ativo);
+  }
+
+  .atalho:focus-visible,
+  .icone-botao:focus-visible,
+  .ia-sugestao:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+
+  .atalho strong {
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .atalho-icone {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--surface-3);
+    color: var(--text-2);
+  }
+
+  .atalho-icone.risco {
+    color: var(--red);
+    background: color-mix(in srgb, var(--red) 14%, transparent);
+  }
+
+  .atalho-icone.atencao {
+    color: var(--amber);
+    background: color-mix(in srgb, var(--amber) 14%, transparent);
+  }
+
+  .barra-acoes {
+    display: flex;
+    gap: 4px;
+  }
+
+  .icone-botao {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: var(--raio-pequeno);
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+  }
+
+  .icone-botao:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--hover);
+  }
+
+  .icone-botao:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* O panorama aberto pelos atalhos flutua sobre a conversa: não empurra
+     nada, e fechar devolve a tela como estava. */
+  .folha-panorama {
+    position: absolute;
+    top: calc(100% - 4px);
+    left: 0;
+    right: 0;
+    max-height: calc(100vh - 210px);
+    overflow-y: auto;
+    padding: 16px 18px 18px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--raio-g);
+    box-shadow: var(--sombra-3);
+    animation: desce 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  @keyframes desce {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+
+  /* --- Panorama ----------------------------------------------------------------- */
+
+  .panorama {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -555,9 +786,8 @@
 
   .parte-topo {
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: 12px;
-    flex-wrap: wrap;
   }
 
   .parte-topo > div {
@@ -586,7 +816,10 @@
     color: var(--text-2);
   }
 
-  /* --- Alertas -------------------------------------------------------------- */
+  /* O atalho clicado acende o bloco correspondente dentro do painel. */
+  .foco {
+    box-shadow: 0 0 0 2px var(--brand-linha);
+  }
 
   .alertas {
     list-style: none;
@@ -595,6 +828,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    border-radius: var(--raio-g);
   }
 
   .alerta,
@@ -615,7 +849,7 @@
 
   .alerta i,
   .tudo-certo i,
-  .selo-online i {
+  .selo-motor i {
     width: 7px;
     height: 7px;
     border-radius: 50%;
@@ -651,8 +885,6 @@
     color: var(--green);
   }
 
-  /* --- Indicadores ------------------------------------------------------------ */
-
   .kpis {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -667,7 +899,7 @@
     padding: 14px 16px;
     background: var(--fundo-cartao);
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: var(--raio-g);
   }
 
   .kpi-rotulo {
@@ -740,8 +972,6 @@
     cursor: help;
   }
 
-  /* --- Hoje ------------------------------------------------------------------- */
-
   .hoje {
     display: flex;
     align-items: baseline;
@@ -775,44 +1005,27 @@
     color: var(--text-3);
   }
 
-  /* --- Conversa ---------------------------------------------------------------- */
+  /* --- Sem IA ------------------------------------------------------------------- */
 
-  /* A conversa cresce e empurra a tela; o panorama sobe e o compositor fica
-     preso ao pé. Assim a leitura é uma rolagem só, sem caixa dentro de caixa. */
-  .conversa {
-    flex: 1;
-    padding-top: 18px;
-    border-top: 1px solid var(--border);
-  }
-
-  .selo-carregando {
-    font-size: var(--t-sm);
-    color: var(--text-3);
-    animation: respira 1.4s ease-in-out infinite;
-  }
-
-  .selo-nuvem {
-    color: var(--amber) !important;
-  }
-
-  .selo-online {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: var(--t-sm);
-    font-weight: 500;
-    color: var(--green);
+  .sem-ia {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-top: 20px;
+    padding-bottom: 24px;
   }
 
   .desligado {
     display: flex;
     gap: 12px;
     align-items: flex-start;
+    width: 100%;
+    max-width: 1080px;
+    margin: 0 auto;
     padding: 14px 16px;
     background: var(--fundo-cartao);
     border: 1px solid var(--border);
     border-radius: var(--raio-g);
-    margin-bottom: 24px;
   }
 
   .desligado p {
@@ -841,6 +1054,121 @@
     color: var(--text-2);
   }
 
+  /* --- Início: conversa vazia ------------------------------------------------- */
+
+  /* Saudação e compositor no centro da folha, como nos assistentes de chat:
+     o campo livre é o convite, e os atalhos de cima já dão o contexto. */
+  .inicio {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 24px 0 64px;
+    text-align: center;
+    animation: surge 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  @keyframes surge {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  .inicio-marca {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin-bottom: 6px;
+    border-radius: var(--raio-g);
+    background: var(--brand);
+    color: var(--brand-contrast);
+  }
+
+  .inicio-marca :global(.icone),
+  .ia-marca :global(.icone) {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  .inicio-titulo {
+    margin: 0;
+    font-size: var(--t-2xl);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    color: var(--text);
+  }
+
+  .inicio-sub {
+    margin: 0 0 14px;
+    max-width: 560px;
+    font-size: var(--t-md);
+    line-height: 1.55;
+    color: var(--text-3);
+  }
+
+  .inicio-compositor {
+    width: 100%;
+    text-align: left;
+  }
+
+  .ia-sugestoes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+    margin-top: 6px;
+  }
+
+  .ia-sugestao {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--raio-g);
+    background: var(--fundo-cartao);
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--t-md);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+
+  .ia-sugestao:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--border-forte);
+    background: var(--superficie-hover);
+  }
+
+  .ia-sugestao:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .ia-sugestao-icone {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: var(--raio-pequeno);
+    background: var(--surface-3);
+    color: var(--brand-ink);
+  }
+
+  /* --- Conversa ---------------------------------------------------------------- */
+
   .ia {
     display: flex;
     flex-direction: column;
@@ -849,12 +1177,7 @@
     width: 100%;
     max-width: 760px;
     margin: 0 auto;
-  }
-
-  .ia-abertura {
-    margin: 0;
-    color: var(--text-2);
-    line-height: 1.6;
+    padding-top: 10px;
   }
 
   .ia-mensagens {
@@ -867,6 +1190,7 @@
     display: flex;
     gap: 12px;
     word-break: break-word;
+    animation: surge 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .ia-turno-usuario {
@@ -877,8 +1201,9 @@
     max-width: 80%;
     padding: 9px 14px;
     background: var(--surface-3);
-    border-radius: 18px;
+    border-radius: 18px 18px 6px 18px;
     color: var(--text);
+    white-space: pre-wrap;
   }
 
   .ia-turno-assistente .ia-conteudo {
@@ -899,20 +1224,14 @@
     display: grid;
     place-items: center;
     flex: none;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     margin-top: 1px;
-    border-radius: 6px;
+    border-radius: 7px;
     background: var(--brand);
     color: var(--brand-contrast);
   }
 
-  .ia-marca :global(.icone) {
-    fill: currentColor;
-    stroke: none;
-  }
-
-  /* Enquanto a resposta não chega, o texto respira — parado parece travado. */
   /* Texto parado; só o anel gira. O texto pulsando parecia tela com defeito. */
   .ia-pensando {
     display: inline-flex;
@@ -943,7 +1262,10 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .ia-girando {
+    .ia-girando,
+    .inicio,
+    .ia-turno,
+    .folha-panorama {
       animation: none;
     }
   }
@@ -1175,7 +1497,7 @@
     display: flex;
     flex-direction: column;
     margin-top: auto;
-    padding: 14px 0 20px;
+    padding: 14px 0 14px;
     background: linear-gradient(
       to bottom,
       transparent,
@@ -1183,71 +1505,84 @@
     );
   }
 
-  .ia-sugestoes {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
+  /* --- Compositor ---------------------------------------------------------------- */
 
-  .ia-sugestao {
-    appearance: none;
-    height: 30px;
-    padding: 0 12px;
-    border: 1px solid var(--border-forte);
-    border-radius: var(--pill);
-    background: var(--fundo-cartao);
-    color: var(--text-2);
-    font: inherit;
-    font-size: var(--t-md);
-    cursor: pointer;
-    transition: color 0.12s ease, background 0.12s ease;
-  }
-
-  .ia-sugestao:hover:not(:disabled) {
-    color: var(--text);
-    background: var(--superficie-hover);
-  }
-
-  .ia-sugestao:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
+  /* Caixa alta de duas faixas: o texto em cima, e embaixo o motor que vai
+     responder à esquerda e o botão de enviar à direita. */
   .ia-entrada {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 52px;
-    padding: 8px 8px 8px 18px;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 10px 10px 18px;
     background: var(--surface-2);
     border: 1px solid var(--border-forte);
-    border-radius: 26px;
+    border-radius: 24px;
     box-shadow: var(--sombra-2);
-    transition: border-color 0.12s ease;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
   }
 
   .ia-entrada:focus-within {
     border-color: var(--campo-hover);
   }
 
-  .ia-entrada input {
-    flex: 1;
-    min-width: 0;
+  .ia-entrada textarea {
+    width: 100%;
+    min-height: 24px;
+    max-height: 200px;
+    field-sizing: content;
+    resize: none;
     appearance: none;
     background: transparent;
     color: var(--text);
     border: 0;
-    padding: 6px 0;
+    padding: 2px 8px 2px 0;
     font: inherit;
     font-size: 14px;
+    line-height: 1.55;
   }
 
-  .ia-entrada input::placeholder {
+  .ia-entrada textarea::placeholder {
     color: var(--text-3);
   }
 
-  .ia-entrada input:focus-visible {
+  .ia-entrada textarea:focus-visible {
     outline: none;
+  }
+
+  .ia-entrada-pe {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .selo-motor {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    padding: 0 10px;
+    margin-left: -8px;
+    border-radius: var(--pill);
+    background: var(--surface-3);
+    font-size: var(--t-sm);
+    font-weight: 500;
+    color: var(--green);
+  }
+
+  .selo-nuvem {
+    color: var(--amber);
+  }
+
+  .selo-carregando {
+    color: var(--text-3);
+    animation: respira 1.4s ease-in-out infinite;
+  }
+
+  @keyframes respira {
+    50% {
+      opacity: 0.45;
+    }
   }
 
   .ia-enviar {
@@ -1279,9 +1614,26 @@
     stroke-width: 2.2;
   }
 
+  .ia-aviso {
+    margin: 8px 0 0;
+    font-size: var(--t-sm);
+    color: var(--text-3);
+    text-align: center;
+  }
+
   @media (max-width: 1100px) {
     .kpis {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .atalho-rotulo {
+      display: none;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .ia-sugestoes {
+      grid-template-columns: 1fr;
     }
   }
 </style>
