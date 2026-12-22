@@ -527,6 +527,21 @@ def _trecho_relevante(texto: str, termo_norm: str, *, limite: int = 500) -> str:
     return limpo[: limite - 1].rstrip() + "…"
 
 
+_RUIDO_DIARIO = {
+    "seg", "ter", "qua", "qui", "sex", "sab", "dom",
+    "dia", "diario", "anotacao", "anotacoes", "nota", "notas",
+    "pauta", "reuniao", "lembrete", "lembretes", "sobre", "com",
+    "para", "que", "tem", "nessa", "nesse", "nesta", "neste",
+    "dos", "das", "uma", "uns", "umas", "pelo", "pela",
+}
+
+
+def _tokens_busca_diario(termo_norm: str) -> list[str]:
+    brutos = re.findall(r"[a-z0-9]{2,}", termo_norm)
+    bons = [t for t in brutos if len(t) >= 3 and t not in _RUIDO_DIARIO and not t.isdigit()]
+    return bons or [t for t in brutos if t not in _RUIDO_DIARIO]
+
+
 def buscar_diario(
     sessao: Session,
     *,
@@ -560,21 +575,49 @@ def buscar_diario(
     )
 
     termo = proposta_service._normal(busca) if (busca or "").strip() else ""
-    filtradas = []
-    for e in todas:
-        if e.data_referencia and e.data_referencia < corte and not termo:
-            continue
-        if termo:
-            bloco = proposta_service._normal(
-                f"{e.titulo or ''} {e.conteudo or ''} {e.detalhes_json or ''}"
-            )
-            if termo not in bloco:
-                continue
-        filtradas.append(e)
 
+    def _bloco_entrada(e) -> str:
+        data_txt = ""
+        if e.data_referencia:
+            data_txt = (
+                f"{e.data_referencia.day:02d}/{e.data_referencia.month:02d} "
+                f"{e.data_referencia.day:02d}/{e.data_referencia.month:02d}/{e.data_referencia.year}"
+            )
+        return proposta_service._normal(
+            f"{data_txt} {e.state or ''} {e.titulo or ''} {e.conteudo or ''} {e.detalhes_json or ''}"
+        )
+
+    filtradas = []
+    termo_recorte = termo
+    if not termo:
+        for e in todas:
+            if e.data_referencia and e.data_referencia < corte:
+                continue
+            filtradas.append(e)
+    else:
+        blocos = [(e, _bloco_entrada(e)) for e in todas]
+        # 1ª tentativa: substring exata normalizada.
+        filtradas = [e for e, bloco in blocos if termo in bloco]
+        # 2ª tentativa: tokens relevantes (ex.: usuário colou "seg 21/12 PE Demanda Atlas - PE").
+        if not filtradas:
+            tokens = _tokens_busca_diario(termo)
+            if tokens:
+                pontuadas = []
+                for e, bloco in blocos:
+                    acertos = sum(1 for tok in tokens if tok in bloco)
+                    if acertos > 0:
+                        pontuadas.append((acertos, e))
+                if pontuadas:
+                    melhor = max(p[0] for p in pontuadas)
+                    filtradas = [e for acertos, e in pontuadas if acertos == melhor]
+                    termo_recorte = tokens[0]
+
+    # Quando 1 única entrada casa (ex.: usuário pediu para ler uma nota específica),
+    # devolve até 2.500 caracteres para o modelo ler a anotação inteira sem cortar.
+    limite_texto = 2500 if len(filtradas) == 1 else 500
     itens = []
     for e in filtradas[:limite]:
-        texto = _trecho_relevante(e.conteudo or "", termo, limite=500)
+        texto = _trecho_relevante(e.conteudo or "", termo_recorte, limite=limite_texto)
         itens.append(
             {
                 "id": e.id,
@@ -593,7 +636,7 @@ def buscar_diario(
     )
     frase = (
         f"Encontrada(s) {len(filtradas)} entrada(s) no Diário"
-        + (f": {nomes}." if itens else ".")
+        + (f": {nomes}." if itens else ". Nenhuma entrada encontrada — não invente registros.")
     )
     return {
         "total_encontradas": len(filtradas),
