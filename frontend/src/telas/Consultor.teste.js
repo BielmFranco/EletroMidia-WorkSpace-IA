@@ -158,6 +158,9 @@ describe("consultor", () => {
     render(Consultor);
     await esperar();
 
+    expect(screen.getByText(/Praça RS · lê as demandas/)).toBeInTheDocument();
+    screen.getByRole("button", { name: /Cobertura/ }).click();
+    await esperar();
     expect(screen.getByText(/Praça RS · Calculado nesta máquina/)).toBeInTheDocument();
     screen.getByRole("button", { name: "Quem está livre esta semana?" }).click();
     await esperar();
@@ -254,5 +257,46 @@ describe("consultor", () => {
     expect(screen.getByText("12 de 30")).toBeInTheDocument();
     expect(screen.getByText("Obra 12")).toBeInTheDocument();
     expect(screen.getByText(/Mostrando as 12 primeiras/)).toBeInTheDocument();
+  });
+
+  it("os atalhos do topo mostram o número e abrem o panorama por cima da conversa", async () => {
+    iaLigada = true;
+    render(Consultor);
+    await esperar();
+
+    // Fechado: a conversa ocupa a tela, os números ficam nos atalhos.
+    expect(screen.queryByText("15 de 60 com data de instalação")).toBeNull();
+    const cobertura = screen.getByRole("button", { name: /Cobertura/ });
+    expect(cobertura).toHaveTextContent("25%");
+    expect(screen.getByRole("button", { name: /Em aberto/ })).toHaveTextContent("59");
+    expect(screen.getByRole("button", { name: /Alertas/ })).toHaveTextContent("1");
+
+    await fireEvent.click(cobertura);
+    expect(cobertura).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("15 de 60 com data de instalação")).toBeInTheDocument();
+    expect(screen.getByText("Residencial Pontes")).toBeInTheDocument();
+
+    // Esc fecha, e o campo de pergunta continua lá.
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByText("15 de 60 com data de instalação")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Pergunta para o consultor" })).toBeInTheDocument();
+  });
+
+  it("Enter envia a pergunta; Shift+Enter não envia", async () => {
+    iaLigada = true;
+    postar.mockResolvedValue({ conversa_id: 1, resposta: "Ok.", ferramentas: [] });
+    render(Consultor);
+    await esperar();
+
+    const campo = screen.getByRole("textbox", { name: "Pergunta para o consultor" });
+    await fireEvent.input(campo, { target: { value: "Quantas críticas?" } });
+    await fireEvent.keyDown(campo, { key: "Enter", shiftKey: true });
+    expect(postar).not.toHaveBeenCalled();
+
+    await fireEvent.keyDown(campo, { key: "Enter" });
+    await esperar();
+    await esperar();
+    expect(postar).toHaveBeenCalledWith("/ia/mensagem", { texto: "Quantas críticas?", estado: "PE" });
+    expect(screen.getByText("Ok.")).toBeInTheDocument();
   });
 });
