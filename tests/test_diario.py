@@ -352,3 +352,11 @@ def test_buscar_demandas_cruza_diario_e_recorta_trecho_em_nota_longa(sessao) -> 
     res_girassol = ferramentas.buscar_diario(sessao, busca="Girassol", estado="PE")
     assert res_girassol["total_encontradas"] == 1
     assert "Girassol - Torre A pendente" in res_girassol["entradas"][0]["conteudo"]
+
+    # Colar cabeçalho da tela ("seg 21/12\nPE\nDemanda Atlas - PE") encontra a nota inteira
+    res_colado = ferramentas.buscar_diario(
+        sessao, busca="seg 21/12\nPE\nDemanda Atlas - PE", estado="PE"
+    )
+    assert res_colado["total_encontradas"] == 1
+    assert res_colado["entradas"][0]["titulo"] == "Demanda Atlas - PE"
+    assert "Girassol - Torre A pendente" in res_colado["entradas"][0]["conteudo"]
