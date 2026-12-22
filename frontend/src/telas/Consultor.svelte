@@ -340,7 +340,7 @@
     ></textarea>
     <div class="ia-entrada-pe">
       {#if carregando}
-        <span class="selo-motor selo-carregando">Carregando o modelo…</span>
+        <span class="selo-motor selo-carregando" role="status"><span class="ia-girando" aria-hidden="true"></span>Carregando o modelo…</span>
       {:else}
         <span class="selo-motor" class:selo-nuvem={!local}>
           <i aria-hidden="true"></i>{local ? `Local · ${nomeModelo ?? "modelo"}` : "Gemini · internet"}
@@ -1576,13 +1576,7 @@
 
   .selo-carregando {
     color: var(--text-3);
-    animation: respira 1.4s ease-in-out infinite;
-  }
-
-  @keyframes respira {
-    50% {
-      opacity: 0.45;
-    }
+    gap: 8px;
   }
 
   .ia-enviar {
