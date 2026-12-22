@@ -360,3 +360,21 @@ def test_buscar_demandas_cruza_diario_e_recorta_trecho_em_nota_longa(sessao) -> 
     assert res_colado["total_encontradas"] == 1
     assert res_colado["entradas"][0]["titulo"] == "Demanda Atlas - PE"
     assert "Girassol - Torre A pendente" in res_colado["entradas"][0]["conteudo"]
+
+    # Pauta sem notas livres (só tópicos/decisões/pendências em detalhes_json) não vem vazia
+    pauta = diario_service.criar_entrada(
+        sessao,
+        EntradaDiarioCriar(
+            caderno=CadernoDiario.PAUTA,
+            titulo="Alinhamento 22/12",
+            conteudo="",
+            detalhes={"topicos": "- Identificar empresa no lift (PE) - Prédio NL (RS)"},
+            state="PE",
+        ),
+    )
+    res_pauta = ferramentas.buscar_diario(
+        sessao, busca=f"#{pauta.id} Alinhamento 22/12", estado="PE"
+    )
+    assert res_pauta["total_encontradas"] == 1
+    assert "Identificar empresa no lift (PE)" in res_pauta["entradas"][0]["conteudo"]
+    assert res_pauta["entradas"][0]["detalhes"]["topicos"] == "- Identificar empresa no lift (PE) - Prédio NL (RS)"
