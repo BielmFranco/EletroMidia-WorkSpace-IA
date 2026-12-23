@@ -30,6 +30,8 @@ class MapeamentoColunas(BaseModel):
     installer: str | None = None
     tower: str | None = None
     address: str | None = None
+    point_code: str | None = None
+    screens_count: str | None = None
     state: str | None = None
     # Período em que a equipe está na obra. Uma coluna só também serve: o
     # schema do ticket completa a outra ponta e o serviço vira de um dia.
@@ -65,6 +67,8 @@ class MapeamentoColunas(BaseModel):
         "installer",
         "tower",
         "address",
+        "point_code",
+        "screens_count",
         "state",
         "start_date",
         "end_date",
@@ -90,6 +94,8 @@ class MapeamentoColunas(BaseModel):
             self.installer,
             self.tower,
             self.address,
+            self.point_code,
+            self.screens_count,
             self.state,
             self.start_date,
             self.end_date,

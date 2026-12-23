@@ -58,6 +58,8 @@ STATUS_OBRAS = Preset(
         "category": "ambiente",
         "state": "estado",
         "address": ("endereco", "enderecocompleto", "logradouro"),
+        "point_code": ("codponto", "codigoponto"),
+        "screens_count": ("telas", "qtdtelas"),
         "assignee": "manutencaodoselevadores",
         "due_date": "limitecontrato",
         "priority": "prazoemdias",

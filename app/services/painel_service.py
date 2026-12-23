@@ -34,6 +34,8 @@ ROTULO_CAMPO = {
     "end_date": "Fim do serviço",
     "due_date": "Data limite",
     "address": "Endereço",
+    "point_code": "Cód. Ponto",
+    "screens_count": "Telas",
     "category": "Categoria",
     "tower": "Torre",
     "state": "Estado",

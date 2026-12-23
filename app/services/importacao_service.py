@@ -153,6 +153,8 @@ CAMPOS_DA_PLANILHA = (
     "installer",
     "tower",
     "address",
+    "point_code",
+    "screens_count",
     "state",
     "start_date",
     "end_date",
@@ -250,6 +252,22 @@ def _campos_da_linha(
         campos["tower"] = valor(mapa.tower)
     if mapa.address:
         campos["address"] = valor(mapa.address)
+    if mapa.point_code:
+        bruto_ponto = valor(mapa.point_code)
+        campos["point_code"] = (
+            str(bruto_ponto).strip().removesuffix(".0")
+            if bruto_ponto is not None and str(bruto_ponto).strip()
+            else None
+        )
+    if mapa.screens_count:
+        bruto_telas = valor(mapa.screens_count)
+        if bruto_telas is not None and str(bruto_telas).strip():
+            try:
+                campos["screens_count"] = int(float(str(bruto_telas).strip().replace(",", ".")))
+            except ValueError:
+                campos["screens_count"] = None
+        else:
+            campos["screens_count"] = None
     if mapa.state:
         campos["state"] = valor(mapa.state)
     if not campos.get("state") and estado_padrao:

@@ -22,6 +22,8 @@
     { chave: "installer", rotulo: "Instalador", palavras: ["instalador", "tecnico", "montador", "executante", "equipe"] },
     { chave: "tower", rotulo: "Torre / bloco", palavras: ["torre", "bloco"] },
     { chave: "address", rotulo: "Endereço", palavras: ["endereco", "logradouro", "rua", "local"] },
+    { chave: "point_code", rotulo: "Cód. Ponto", palavras: ["cod ponto", "ponto", "codigo"] },
+    { chave: "screens_count", rotulo: "Telas", palavras: ["telas", "elevadores"] },
     { chave: "state", rotulo: "Estado (UF)", palavras: ["estado", "uf"] },
     { chave: "start_date", rotulo: "Início do serviço", palavras: ["inicio", "agenda", "agendamento", "programacao", "visita"] },
     { chave: "end_date", rotulo: "Fim do serviço", palavras: ["fim", "termino", "conclusao", "entrega"] },
