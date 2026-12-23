@@ -2,6 +2,7 @@
   import { api, postar, corrigir, apagar } from "../lib/api.js";
   import { PRACAS_FIXAS } from "../lib/estado.svelte.js";
   import { tick } from "svelte";
+  import DialogoOrcamento from "./DialogoOrcamento.svelte";
 
   // `instaladores` é o cadastro (Configurações) mais os nomes que só existem
   // nos cards. O instalador é ESCOLHIDO, não digitado: "Gleidson" e "gleidson"
@@ -28,6 +29,7 @@
   const colunaInstalacao = $derived(colunas.find((c) => c.instalacao) ?? null);
 
   let dialogo = $state(null);
+  let dialogoOrcamento = $state(null);
   let edicao = $state(null); // null = criando; senão = id do ticket
   let erro = $state("");
   let armado = $state(false);
@@ -51,6 +53,8 @@
     due_date: "",
     category: "",
     address: "",
+    point_code: "",
+    screens_count: "",
     state: "",
   });
 
@@ -111,6 +115,8 @@
       due_date: "",
       category: "",
       address: "",
+      point_code: "",
+      screens_count: "",
       state: pracaAtiva || "",
     };
     dialogo.showModal();
@@ -136,6 +142,8 @@
       due_date: ticket.due_date ?? "",
       category: ticket.category ?? "",
       address: ticket.address ?? "",
+      point_code: ticket.point_code ?? "",
+      screens_count: ticket.screens_count != null ? String(ticket.screens_count) : "",
       state: ticket.state ?? "",
     };
     dialogo.showModal();
@@ -180,6 +188,8 @@
         if (form.due_date) corpo.due_date = form.due_date;
         if (form.category.trim()) corpo.category = form.category.trim();
         if (form.address.trim()) corpo.address = form.address.trim();
+        if (form.point_code.trim()) corpo.point_code = form.point_code.trim();
+        if (String(form.screens_count).trim()) corpo.screens_count = Number(form.screens_count);
         if (uf) corpo.state = uf;
         await postar("/tickets", corpo);
         dialogo.close();
@@ -197,6 +207,8 @@
           due_date: form.due_date || null,
           category: form.category.trim() || null,
           address: form.address.trim() || null,
+          point_code: form.point_code.trim() || null,
+          screens_count: String(form.screens_count).trim() ? Number(form.screens_count) : null,
           state: uf,
         });
       }
@@ -257,6 +269,17 @@
             {/each}
           </select>
         </label>
+      {:else}
+        <div class="acao-orcamento">
+          <span class="rotulo-acao">Orçamento</span>
+          <button
+            class="botao botao-orcamento"
+            type="button"
+            onclick={() => dialogoOrcamento?.abrir(edicao)}
+          >
+            Enviar orçamento
+          </button>
+        </div>
       {/if}
     </div>
 
@@ -351,6 +374,17 @@
       </label>
     </div>
 
+    <div class="par">
+      <label>
+        Cód. Ponto (NF)
+        <input class="campo" type="text" maxlength="40" placeholder="Ex.: 79234" bind:value={form.point_code} />
+      </label>
+      <label>
+        Telas / Elevadores
+        <input class="campo" type="number" min="0" max="99" placeholder="Ex.: 3" bind:value={form.screens_count} />
+      </label>
+    </div>
+
     <label>
       Categoria
       <input class="campo" type="text" maxlength="80" bind:value={form.category} />
@@ -405,7 +439,35 @@
   </form>
 </dialog>
 
+<DialogoOrcamento bind:this={dialogoOrcamento} />
+
 <style>
+  .acao-orcamento {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .rotulo-acao {
+    font-size: var(--t-sm);
+    color: var(--text-2);
+  }
+
+  .botao-orcamento {
+    height: var(--altura-controle);
+    width: 100%;
+    border-color: var(--brand-linha);
+    color: var(--brand-ink);
+    background: var(--brand-soft);
+    font-weight: 600;
+  }
+
+  .botao-orcamento:hover {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: var(--brand-contrast);
+  }
+
   .form {
     display: flex;
     flex-direction: column;

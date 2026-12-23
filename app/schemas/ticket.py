@@ -71,6 +71,8 @@ class TicketCriar(BaseModel):
     installer: str | None = None
     tower: str | None = None
     address: str | None = None
+    point_code: str | None = None
+    screens_count: int | None = None
     state: str | None = None
     # Período do serviço. Ver `_periodo_coerente`: uma data só vale por um dia.
     start_date: date | None = None
@@ -97,6 +99,7 @@ class TicketCriar(BaseModel):
         "installer",
         "tower",
         "address",
+        "point_code",
     )
     @classmethod
     def _opcionais(cls, valor: str | None) -> str | None:
@@ -173,6 +176,8 @@ class TicketEditar(BaseModel):
     installer: str | None = None
     tower: str | None = None
     address: str | None = None
+    point_code: str | None = None
+    screens_count: int | None = None
     state: str | None = None
     start_date: date | None = None
     end_date: date | None = None
@@ -187,7 +192,7 @@ class TicketEditar(BaseModel):
             raise ValueError("O título do ticket não pode ser vazio.")
         return valor
 
-    @field_validator("description", "assignee", "category", "installer", "tower", "address")
+    @field_validator("description", "assignee", "category", "installer", "tower", "address", "point_code")
     @classmethod
     def _opcionais(cls, valor: str | None) -> str | None:
         return _limpar(valor)

@@ -210,6 +210,8 @@ class Ticket(Base):
     installer: Mapped[str | None] = mapped_column(String(160), nullable=True)
     tower: Mapped[str | None] = mapped_column(String(120), nullable=True)
     address: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    point_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    screens_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # UF da obra. Campo próprio porque a operação atravessa estados e isso é um
     # eixo de consulta ("o que está em PE?"), não a categoria do card.
     state: Mapped[str | None] = mapped_column(String(2), nullable=True)

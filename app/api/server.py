@@ -58,6 +58,7 @@ from app.services import (
     importacao_service,
     kanban_service,
     instalador_service,
+    orcamento_service,
     painel_service,
     proposta_service,
     ticket_service,
@@ -321,6 +322,8 @@ def criar_app(
             "installer": ticket.installer,
             "tower": ticket.tower,
             "address": ticket.address,
+            "point_code": ticket.point_code,
+            "screens_count": ticket.screens_count,
             "state": ticket.state,
             "start_date": (
                 ticket.start_date.isoformat() if ticket.start_date else None
@@ -687,6 +690,64 @@ def criar_app(
                     status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
                 ) from erro
             return {"id": instalador_id, "cards_com_o_nome": nos_cards}
+
+    # --- Orçamento por e-mail -----------------------------------------------
+
+    @api.get("/orcamento/perfil")
+    async def obter_perfil_orcamento() -> dict:
+        return orcamento_service.carregar_perfil(config.caminhos.config)
+
+    @api.put("/orcamento/perfil")
+    async def salvar_perfil_orcamento(dados: dict) -> dict:
+        return orcamento_service.salvar_perfil(config.caminhos.config, dados)
+
+    @api.get("/tickets/{ticket_id}/orcamento")
+    async def montar_orcamento_ticket(
+        ticket_id: int,
+        modelo: str | None = None,
+        telas: int | None = None,
+        horas: int = 3,
+        horario: str = "09:00",
+        para: str = "",
+    ) -> dict:
+        with fabrica_sessao() as sessao:
+            try:
+                ticket = ticket_service.obter_ticket(sessao, ticket_id)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+            return orcamento_service.montar_orcamento(
+                ticket,
+                config.caminhos.config,
+                modelo=modelo,
+                telas=telas,
+                horas=horas,
+                horario=horario,
+                para=para,
+            )
+
+    @api.post("/tickets/{ticket_id}/orcamento/abrir-gmail")
+    async def abrir_gmail_orcamento(ticket_id: int, dados: dict | None = None) -> dict:
+        """Abre a tela de redação do Gmail no navegador padrão do Windows."""
+        import webbrowser
+
+        corpo = dados or {}
+        url = str(corpo.get("url") or "").strip()
+        if not url.startswith("https://mail.google.com/mail/"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="URL do Gmail inválida.",
+            )
+        with fabrica_sessao() as sessao:
+            try:
+                ticket_service.obter_ticket(sessao, ticket_id)
+            except RecursoNaoEncontrado as erro:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(erro)
+                ) from erro
+        webbrowser.open(url)
+        return {"aberto": True}
 
     @api.get("/importacoes")
     async def listar_importacoes(estado: str | None = None) -> dict:
