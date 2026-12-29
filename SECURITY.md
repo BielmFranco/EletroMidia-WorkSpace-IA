@@ -18,6 +18,31 @@ O **Eletromidia WorkSpace — AI Demand Manager** foi projetado como uma aplica�
 
 ---
 
+## Privacidade do repositório
+
+O repositório é público. Por isso:
+
+- **Nenhum dado operacional real entra no git.** Nomes de obras, de
+  instaladores e números usados em testes e na documentação são fictícios. O
+  `.gitignore` bloqueia bancos (`*.db`), planilhas (`*.xlsx`, `*.csv`), logs,
+  backups e `.env`.
+- **Dados corporativos ficam só na máquina.** O e-mail de orçamento precisa de
+  CNPJ por praça, e-mails de cópia e o nome do solicitante. Eles vivem em
+  `%LOCALAPPDATA%\AI-Demand-Manager\config\orcamento.json`, no formato do
+  exemplo fictício `docs/exemplos/orcamento.example.json`. Sem o arquivo, o
+  e-mail sai com marcadores `[INFORMAR ...]`.
+- **Dados pessoais do analista** (CPF, RG, nascimento, telefone) são digitados
+  na tela e gravados apenas em `config\faturamento.json`, na mesma pasta local.
+- **Nada é enviado sozinho:** o orçamento abre como rascunho no Gmail para
+  revisão humana.
+- **Dependências auditadas:** `pip-audit -r requirements.txt` e
+  `npm audit --omit=dev` sem vulnerabilidades conhecidas (29/12/2026). O único
+  alerta do `npm audit` completo é do `jsdom`, usado só nos testes da
+  interface e fora do aplicativo distribuído.
+- **CI com menor privilégio:** o workflow só tem `contents: read`.
+
+---
+
 ## Como reportar uma vulnerabilidade
 
 Se você encontrar uma falha de segurança, exposição indevida de dados ou problema de isolamento:

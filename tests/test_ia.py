@@ -226,11 +226,11 @@ def test_buscar_sem_data_e_por_instalador(sessao) -> None:
     ticket_service.criar_ticket(sessao, TicketCriar(title="Sem data"))
 
     sem = ferramentas.buscar_demandas(sessao, sem_data=True)["demandas"]
-    do_jf = ferramentas.buscar_demandas(sessao, instalador="km")["demandas"]
+    do_km = ferramentas.buscar_demandas(sessao, instalador="km")["demandas"]
 
     assert [d["titulo"] for d in sem] == ["Sem data"]
-    assert [d["titulo"] for d in do_jf] == ["Com data"]
-    assert do_jf[0]["instalacao_inicio"] == "2026-12-03"
+    assert [d["titulo"] for d in do_km] == ["Com data"]
+    assert do_km[0]["instalacao_inicio"] == "2026-12-03"
 
 
 def test_buscar_demandas(sessao) -> None:

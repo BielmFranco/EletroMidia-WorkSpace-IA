@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import shutil
 from datetime import date
+from pathlib import Path
 
 from app.api import seguranca
 from app.importacao import presets
@@ -40,7 +43,34 @@ def test_preset_mapeia_cod_ponto_e_telas() -> None:
     assert mapa.screens_count == "Telas"
 
 
-def test_orcamento_adapta_cnpj_cc_telas_e_modelos(cliente, token, sessao) -> None:
+EXEMPLO = Path(__file__).resolve().parents[1] / "docs" / "exemplos" / "orcamento.example.json"
+
+
+def test_sem_dados_da_empresa_o_email_sai_com_marcadores(cliente, token, sessao) -> None:
+    """Repositório público: nenhum CNPJ ou e-mail corporativo vem do código."""
+    t = ticket_service.criar_ticket(
+        sessao, TicketCriar(title="Obra Sem Config", state="PE", assignee="OTIS", address="Rua A, 1")
+    )
+    orc = cliente.get(f"/api/tickets/{t.id}/orcamento", headers=_auth(token)).json()
+    assert orc["cnpj"] is None
+    assert orc["cc"] == ""
+    assert "[INFORMAR CNPJ DA PRAÇA]" in orc["texto"]
+    assert "[INFORMAR SOLICITANTE]" in orc["texto"]
+    assert any("orcamento.json" in a for a in orc["alertas"])
+
+
+def test_exemplo_de_configuracao_so_tem_dado_ficticio() -> None:
+    dados = json.loads(EXEMPLO.read_text(encoding="utf-8"))
+    emails = [dados["email_adm"]] + [p["email_instalacao"] for p in dados["pracas"].values()]
+    assert all(e.endswith("@empresa.example") for e in emails)
+    assert all(p["cnpj"].startswith("00.000.000/") for p in dados["pracas"].values())
+
+
+def test_orcamento_adapta_cnpj_cc_telas_e_modelos(cliente, token, sessao, config) -> None:
+    # Dados da empresa: o exemplo fictício, copiado para a pasta de dados do teste.
+    config.caminhos.config.mkdir(parents=True, exist_ok=True)
+    shutil.copy(EXEMPLO, config.caminhos.config / "orcamento.json")
+
     # Salva perfil local na pasta temporária do teste
     resp_perfil = cliente.put(
         "/api/orcamento/perfil",
@@ -61,10 +91,10 @@ def test_orcamento_adapta_cnpj_cc_telas_e_modelos(cliente, token, sessao) -> Non
     t_pe = ticket_service.criar_ticket(
         sessao,
         TicketCriar(
-            title="Torre 215",
+            title="Residencial Aurora",
             state="PE",
             assignee="TK ELEVADORES BRASIL LTDA",
-            address="Rua de São Jorge, 215 - Recife - PE",
+            address="Rua das Flores, 215 - Recife - PE",
             point_code="80049",
             screens_count=7,
         ),
@@ -75,7 +105,7 @@ def test_orcamento_adapta_cnpj_cc_telas_e_modelos(cliente, token, sessao) -> Non
     assert "instalacao-pe@empresa.example" in orc_pe["cc"]
     assert "administrativo@empresa.example" in orc_pe["cc"]
     assert "7 elevadores" in orc_pe["texto"]
-    assert "[80049] - Torre 215" in orc_pe["texto"]
+    assert "[80049] - Residencial Aurora" in orc_pe["texto"]
     assert "background-color:#ff0000" in orc_pe["html"]
     assert "background-color:#ffff00" in orc_pe["html"]
     assert orc_pe["alertas"] == []
@@ -84,7 +114,7 @@ def test_orcamento_adapta_cnpj_cc_telas_e_modelos(cliente, token, sessao) -> Non
     t_pr = ticket_service.criar_ticket(
         sessao,
         TicketCriar(
-            title="Meet Curitiba",
+            title="Torre Curitiba",
             state="PR",
             assignee="ATLAS SCHINDLER",
             address="Rua XV de Novembro, 100 - Curitiba - PR",

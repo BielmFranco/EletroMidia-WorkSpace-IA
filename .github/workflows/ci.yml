@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# Menor privilégio: o CI só lê o código. Nada de escrita no repositório,
+# pacotes ou issues com o token do workflow.
+permissions:
+  contents: read
+
 jobs:
   backend:
     name: Backend (pytest · Windows)

@@ -1,0 +1,12 @@
+{
+  "_leia": "Copie para %LOCALAPPDATA%\\AI-Demand-Manager\\config\\orcamento.json e troque pelos dados reais. Este arquivo de exemplo usa dados fictícios; o real nunca entra no git.",
+  "solicitante": "EMPRESA CONTRATANTE EXEMPLO S.A.",
+  "email_adm": "administrativo@empresa.example",
+  "condicao_pagamento": "Boleto - 15 dias úteis",
+  "observacoes_nf": "Não emitir NF entre os dias 23 e 31 do mês.",
+  "pracas": {
+    "PE": {"cnpj": "00.000.000/0001-00", "email_instalacao": "instalacao-pe@empresa.example", "filial": "Recife - PE"},
+    "RS": {"cnpj": "00.000.000/0002-00", "email_instalacao": "instalacao-rs@empresa.example", "filial": "Porto Alegre - RS"},
+    "PR": {"cnpj": "00.000.000/0003-00", "email_instalacao": "instalacao-pr@empresa.example", "filial": "Curitiba - PR"}
+  }
+}

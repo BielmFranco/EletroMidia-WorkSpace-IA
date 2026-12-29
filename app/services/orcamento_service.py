@@ -18,34 +18,23 @@ from urllib.parse import quote, urlencode
 
 from app.database.models import Ticket
 
-SOLICITANTE_PADRAO = "EMPRESA CONTRATANTE EXEMPLO S.A."
-CONDICAO_PAGAMENTO_PADRAO = "Boleto - 15 dias úteis"
-OBSERVACOES_NF_PADRAO = "Não emitir NF entre o período de 23 a 31 do mês."
-EMAIL_ADM_PADRAO = "administrativo@empresa.example"
-
-# Dados corporativos por praça (CNPJ Globo + e-mail de instalação + filial).
-PRACA_INFO: dict[str, dict[str, str]] = {
-    "PE": {
-        "cnpj": "00.000.000/0001-00",
-        "email_instalacao": "instalacao-pe@empresa.example",
-        "filial": "Recife - PE",
-    },
-    "RS": {
-        "cnpj": "00.000.000/0002-00",
-        "email_instalacao": "instalacao-rs@empresa.example",
-        "filial": "Porto Alegre - RS",
-    },
-    "PR": {
-        "cnpj": "00.000.000/0003-00",
-        "email_instalacao": "instalacao-pr@empresa.example",
-        "filial": "Curitiba - PR",
-    },
+# Dados da empresa (solicitante, CNPJ e e-mail de instalação por praça, e-mail
+# do administrativo, condição de pagamento) NÃO ficam no código: o repositório
+# é público. Vivem só nesta máquina, em `<data_dir>/config/orcamento.json`, no
+# formato de `docs/exemplos/orcamento.example.json`. Sem o arquivo, o e-mail sai
+# com marcadores "[INFORMAR ...]" para o usuário completar antes de enviar.
+EMPRESA_VAZIA: dict = {
+    "solicitante": "",
+    "email_adm": "",
+    "condicao_pagamento": "",
+    "observacoes_nf": "",
+    "pracas": {},
 }
 
 MODELOS_VALIDOS = ("pequena", "tke_otis", "atlas")
 
 PERFIL_VAZIO: dict[str, str] = {
-    "solicitante": SOLICITANTE_PADRAO,
+    "solicitante": "",
     "autorizado_por": "",
     "cargo": "Analista de Instalação",
     "cpf": "",
@@ -53,9 +42,39 @@ PERFIL_VAZIO: dict[str, str] = {
     "data_nascimento": "",
     "telefone": "",
     "email": "",
-    "condicao_pagamento": CONDICAO_PAGAMENTO_PADRAO,
-    "observacoes": OBSERVACOES_NF_PADRAO,
+    "condicao_pagamento": "",
+    "observacoes": "",
 }
+
+
+def arquivo_empresa(config_dir: Path) -> Path:
+    return config_dir / "orcamento.json"
+
+
+def carregar_empresa(config_dir: Path) -> dict:
+    """Lê os dados locais da empresa (ou devolve tudo vazio)."""
+    base = {**EMPRESA_VAZIA, "pracas": {}}
+    caminho = arquivo_empresa(config_dir)
+    if not caminho.is_file():
+        return base
+    try:
+        lido = json.loads(caminho.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return base
+    if not isinstance(lido, dict):
+        return base
+    for chave in ("solicitante", "email_adm", "condicao_pagamento", "observacoes_nf"):
+        if isinstance(lido.get(chave), str):
+            base[chave] = lido[chave].strip()
+    pracas = lido.get("pracas")
+    if isinstance(pracas, dict):
+        for uf, info in pracas.items():
+            if isinstance(info, dict):
+                base["pracas"][str(uf).strip().upper()] = {
+                    k: str(info.get(k) or "").strip()
+                    for k in ("cnpj", "email_instalacao", "filial")
+                }
+    return base
 
 
 def arquivo_perfil(config_dir: Path) -> Path:
@@ -124,7 +143,7 @@ def _data_curta(d) -> str:
 def _bloco_faturamento_texto(perfil: dict[str, str], cnpj: str) -> list[str]:
     return [
         "Segue dados para faturamento:",
-        f"· Solicitante: {perfil['solicitante'] or SOLICITANTE_PADRAO}",
+        f"· Solicitante: {perfil['solicitante'] or '[INFORMAR SOLICITANTE]'}",
         f"· CNPJ: {cnpj or '[INFORMAR CNPJ DA PRAÇA]'}",
         f"· Autorizado por: {perfil['autorizado_por'] or '[PREENCHER NOME]'}",
         f"· Relação / Cargo: {perfil['cargo'] or 'Analista de Instalação'}",
@@ -132,14 +151,14 @@ def _bloco_faturamento_texto(perfil: dict[str, str], cnpj: str) -> list[str]:
         f"· RG: {perfil['rg'] or '[PREENCHER RG]'}",
         f"· Data de nascimento: {perfil['data_nascimento'] or '[PREENCHER DATA]'}",
         f"· Telefone: {perfil['telefone'] or '[PREENCHER TELEFONE]'}",
-        f"· Condição de pagamento: {perfil['condicao_pagamento'] or CONDICAO_PAGAMENTO_PADRAO}",
-        f"· Observações: {perfil['observacoes'] or OBSERVACOES_NF_PADRAO}",
+        f"· Condição de pagamento: {perfil['condicao_pagamento'] or '[INFORMAR CONDIÇÃO]'}",
+        f"· Observações: {perfil['observacoes'] or '-'}",
     ]
 
 
 def _bloco_faturamento_html(perfil: dict[str, str], cnpj: str) -> str:
     itens = [
-        ("Solicitante", perfil["solicitante"] or SOLICITANTE_PADRAO),
+        ("Solicitante", perfil["solicitante"] or "[INFORMAR SOLICITANTE]"),
         ("CNPJ", cnpj or "[INFORMAR CNPJ DA PRAÇA]"),
         ("Autorizado por", perfil["autorizado_por"] or "[PREENCHER NOME]"),
         ("Relação / Cargo", perfil["cargo"] or "Analista de Instalação"),
@@ -147,8 +166,8 @@ def _bloco_faturamento_html(perfil: dict[str, str], cnpj: str) -> str:
         ("RG", perfil["rg"] or "[PREENCHER RG]"),
         ("Data de nascimento", perfil["data_nascimento"] or "[PREENCHER DATA]"),
         ("Telefone", perfil["telefone"] or "[PREENCHER TELEFONE]"),
-        ("Condição de pagamento", perfil["condicao_pagamento"] or CONDICAO_PAGAMENTO_PADRAO),
-        ("Observações", perfil["observacoes"] or OBSERVACOES_NF_PADRAO),
+        ("Condição de pagamento", perfil["condicao_pagamento"] or "[INFORMAR CONDIÇÃO]"),
+        ("Observações", perfil["observacoes"] or "-"),
     ]
     linhas = "".join(
         f"<li>{html.escape(k)}: {html.escape(v)}</li>" for k, v in itens
@@ -169,9 +188,18 @@ def montar_orcamento(
 ) -> dict:
     """Monta assunto, cópias, texto puro, HTML formatado e URL do Gmail."""
     perfil = carregar_perfil(config_dir)
+    empresa = carregar_empresa(config_dir)
+    # O que o usuário não preencheu no perfil vem dos dados locais da empresa.
+    for chave_perfil, chave_empresa in (
+        ("solicitante", "solicitante"),
+        ("condicao_pagamento", "condicao_pagamento"),
+        ("observacoes", "observacoes_nf"),
+    ):
+        if not perfil[chave_perfil]:
+            perfil[chave_perfil] = empresa[chave_empresa]
     modelo_final = modelo if modelo in MODELOS_VALIDOS else detectar_modelo(ticket.assignee)
     uf = (ticket.state or "").strip().upper()
-    praca = PRACA_INFO.get(uf, {})
+    praca = empresa["pracas"].get(uf, {})
     cnpj = praca.get("cnpj", "")
     filial = praca.get("filial", uf or "[INFORMAR FILIAL]")
 
@@ -217,7 +245,7 @@ def montar_orcamento(
     for email_item in (
         perfil.get("email", ""),
         praca.get("email_instalacao", ""),
-        EMAIL_ADM_PADRAO,
+        empresa["email_adm"],
     ):
         limpo = (email_item or "").strip()
         if limpo and limpo not in cc_lista:
@@ -314,8 +342,13 @@ def montar_orcamento(
     texto = "\n".join(linhas_txt)
 
     alertas: list[str] = []
-    if not uf or uf not in PRACA_INFO:
+    if not uf:
         alertas.append("Defina a Praça (PE, RS ou PR) no card para puxar o CNPJ correto.")
+    elif not cnpj:
+        alertas.append(
+            f"CNPJ da praça {uf} não configurado: preencha config/orcamento.json "
+            "na pasta de dados do app."
+        )
     if not endereco:
         alertas.append("Card sem endereço preenchido.")
     if not cod_ponto:

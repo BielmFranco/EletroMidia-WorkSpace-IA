@@ -46,7 +46,7 @@ Todos os dados permanecem na máquina do usuário. A aplicação opera 100% offl
 | **Planilhas** | `openpyxl` (`.xlsx`) e `csv` da biblioteca padrão (sem `pandas`/`numpy` para manter o instalador leve) |
 | **Frontend** | `Svelte 5`, `Vite 7`, CSS escopado por tokens e fonte `Inter Variable` embutida offline (CSP `self`) |
 | **Inteligência Artificial** | Motor local `llama.cpp` (`Qwen3.5-2B-Q4_K_M.gguf`) ou `google-genai` (API Gemini) |
-| **Qualidade e Build** | `pytest` (514 testes), `Vitest` + Testing Library (82 testes), GitHub Actions CI, `PyInstaller` e `Inno Setup` |
+| **Qualidade e Build** | `pytest` (525 testes), `Vitest` + Testing Library (86 testes), GitHub Actions CI, `PyInstaller` e `Inno Setup` |
 
 ---
 

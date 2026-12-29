@@ -203,8 +203,8 @@ repositório baixado do GitHub) e ~15 GB livres.
 1. Código e ambiente (PowerShell):
 
    ```powershell
-   git clone https://github.com/BielmFranco/Kanban-IA.git
-   cd Kanban-IA
+   git clone https://github.com/BielmFranco/EletroMidia-WorkSpace-IA.git
+   cd EletroMidia-WorkSpace-IA
    py -3.12 -m venv .venv
    .venv\Scripts\python -m pip install -r requirements.txt
    ```

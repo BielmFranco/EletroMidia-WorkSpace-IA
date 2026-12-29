@@ -198,7 +198,7 @@ ciclo "entra planilha, sai planilha".
 ## 6. Como retomar
 
 ```powershell
-cd C:\Users\usuario\AI-Demand-Manager
+cd <pasta do repositório>
 ```
 
 ```powershell
